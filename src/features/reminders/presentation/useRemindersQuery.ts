@@ -140,11 +140,6 @@ export function useRemindersQuery() {
       void reconcile();
     },
   });
-  const updateAllDayNotifyTimeMutation = useMutation({
-    mutationFn: (allDayNotifyTime: string) =>
-      services.reminders.updateAllDayNotifyTime(allDayNotifyTime),
-    onSuccess: (result) => queryClient.setQueryData(['settings', 'current'], result.settings),
-  });
 
   const reconcileExpiredReminders = useCallback(async () => {
     await services.reminders.cleanup();
@@ -211,7 +206,6 @@ export function useRemindersQuery() {
       id: string,
       input: Parameters<typeof services.reminders.updateSchedule>[1],
     ) => updateScheduleMutation.mutateAsync({ id, input }),
-    updateAllDayNotifyTime: (time: string) => updateAllDayNotifyTimeMutation.mutateAsync(time),
     isCreating: createMutation.isPending,
     isDeletingReminders: deleteManyMutation.isPending,
   };

@@ -29,12 +29,18 @@ export function useAppSettingsQuery() {
   const previousNotifyTimeMutation = useMutation({
     mutationFn: (previousNotifyTime: string) =>
       services.reminders.updatePreviousNotifyTime(previousNotifyTime),
-    onSuccess: (result) => queryClient.setQueryData(currentSettingsQueryKey, result.settings),
+    onSuccess: (result) => {
+      queryClient.setQueryData(currentSettingsQueryKey, result.settings);
+      void queryClient.invalidateQueries({ queryKey: activeRemindersQueryKey });
+    },
   });
   const allDayNotifyTimeMutation = useMutation({
     mutationFn: (allDayNotifyTime: string) =>
       services.reminders.updateAllDayNotifyTime(allDayNotifyTime),
-    onSuccess: (result) => queryClient.setQueryData(currentSettingsQueryKey, result.settings),
+    onSuccess: (result) => {
+      queryClient.setQueryData(currentSettingsQueryKey, result.settings);
+      void queryClient.invalidateQueries({ queryKey: activeRemindersQueryKey });
+    },
   });
   const analyticsConsentMutation = useMutation({
     mutationFn: services.settings.updateAnalyticsConsent,
@@ -54,5 +60,6 @@ export function useAppSettingsQuery() {
     updateAllDayNotifyTime: allDayNotifyTimeMutation.mutateAsync,
     retryPendingNotifications: retryPendingNotificationsMutation.mutateAsync,
     isUpdatingPreviousNotifyTime: previousNotifyTimeMutation.isPending,
+    isUpdatingAllDayNotifyTime: allDayNotifyTimeMutation.isPending,
   };
 }

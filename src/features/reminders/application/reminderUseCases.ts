@@ -791,7 +791,9 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
       });
     },
 
-    updateAllDayNotifyTime(allDayNotifyTime: string, options?: ScheduleUpdateOptions) {
+    async updateAllDayNotifyTime(allDayNotifyTime: string, options?: ScheduleUpdateOptions) {
+      buildAllDayTargetNotifyAt(options?.now ?? new Date(), allDayNotifyTime);
+
       return enqueueNotificationSync(async () => {
         const now = options?.now ?? new Date();
         const currentSettings = await settings.get();
@@ -828,8 +830,12 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
             }
             changedReminderCount += 1;
             await notifications.cancelOne(reminder.targetNotificationId);
-            if (new Date(nextTargetNotifyAt).getTime() <= now.getTime()) {
-              skippedPastCount += 1;
+            const oldWasUpcoming = new Date(reminder.targetNotifyAt).getTime() > now.getTime();
+            const nextIsUpcoming = new Date(nextTargetNotifyAt).getTime() > now.getTime();
+            if (!nextIsUpcoming) {
+              if (oldWasUpcoming) {
+                skippedPastCount += 1;
+              }
               continue;
             }
             const result = await notifications.scheduleTarget(updated, {
