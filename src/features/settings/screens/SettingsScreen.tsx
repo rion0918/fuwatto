@@ -396,11 +396,7 @@ export function SettingsScreen() {
   };
 
   const saveAllDayTime = async (value: string) => {
-    if (
-      isUpdatingAllDayNotifyTime ||
-      isAllDayTimeUpdateRequestedRef.current ||
-      value === allDayTime
-    ) {
+    if (isUpdatingAllDayNotifyTime || isAllDayTimeUpdateRequestedRef.current) {
       return;
     }
 

@@ -19,6 +19,12 @@ const mockHapticsSelectionAsync = jest.fn();
 const mockEvents: string[] = [];
 let mockSettingsState: AppSettings;
 let mockSettingsLoading = false;
+const mockAllDayTimeUpdate = jest.fn(async (allDayNotifyTime: string) => ({
+  settings: { ...mockSettingsState, allDayNotifyTime },
+  changedReminderCount: 0,
+  skippedPastCount: 0,
+  failedReminderCount: 0,
+}));
 let mockPreviousTimePending = false;
 let mockAllDayTimePending = false;
 let mockProAccessState: 'free' | 'pro' | 'unavailable' = 'unavailable';
@@ -122,6 +128,7 @@ jest.mock('../presentation/useAppSettingsQuery', () => {
         updateAnalyticsConsent: (analyticsConsent: AppSettings['analyticsConsent']) =>
           update({ analyticsConsent }),
         updatePreviousNotifyTime: mockPreviousTimeUpdate,
+        updateAllDayNotifyTime: mockAllDayTimeUpdate,
         retryPendingNotifications: jest.fn(async () => ({ scheduled: 0, remaining: 0 })),
         isUpdatingPreviousNotifyTime: mockPreviousTimePending,
         isUpdatingAllDayNotifyTime: mockAllDayTimePending,
@@ -218,6 +225,7 @@ describe('SettingsScreen raise-to-speak setup', () => {
     mockSettingsLoading = false;
     mockPreviousTimePending = false;
     mockAllDayTimePending = false;
+    mockAllDayTimeUpdate.mockClear();
     mockResolveCalibration = null;
     mockRejectCalibration = null;
     mockCalibrationDeferred = new Promise<void>((resolve) => {
@@ -283,6 +291,31 @@ describe('SettingsScreen raise-to-speak setup', () => {
     expect(view.getByText('保存中...')).toBeOnTheScreen();
     await fireEvent.press(view.getByText('終日のお知らせ'));
     expect(view.queryByLabelText('終日のお知らせの時刻を選択')).toBeNull();
+    view.unmount();
+  });
+
+  it('allows re-selecting the displayed all-day time after a failed save', async () => {
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    mockAllDayTimeUpdate.mockRejectedValueOnce(new Error('partial failure'));
+
+    const view = await render(<SettingsScreen />);
+    await fireEvent.press(view.getByText('終日のお知らせ'));
+    await fireEvent.press(view.getByLabelText('終日のお知らせの時刻を選択'));
+
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenCalledWith(
+        '時刻を変更できませんでした',
+        '時間をおいてもう一度お試しください。',
+      ),
+    );
+
+    await fireEvent.press(view.getByText('終日のお知らせ'));
+    await fireEvent.press(view.getByLabelText('終日のお知らせの時刻を選択'));
+    await waitFor(() => expect(mockAllDayTimeUpdate).toHaveBeenCalledTimes(2));
+
+    alertSpy.mockRestore();
+    warnSpy.mockRestore();
     view.unmount();
   });
 
@@ -632,6 +665,7 @@ describe('SettingsScreen legal document modal', () => {
     mockSettingsLoading = false;
     mockPreviousTimePending = false;
     mockAllDayTimePending = false;
+    mockAllDayTimeUpdate.mockClear();
   });
 
   afterEach(() => {
