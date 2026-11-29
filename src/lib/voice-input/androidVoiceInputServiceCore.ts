@@ -1,9 +1,12 @@
 import type {
   VoiceInputAvailability,
+  VoiceInputError,
   VoiceInputEvent,
   VoiceInputPermissionResponse,
   VoiceInputService,
 } from './voiceInputTypes';
+
+const TRANSIENT_PRIMARY_ERRORS = new Set<VoiceInputError>(['no-speech', 'aborted', 'not-allowed']);
 
 export type AndroidVoiceInputProvider = VoiceInputService & {
   prepareOfflineModel?(): Promise<void>;
@@ -54,7 +57,9 @@ export function createAndroidHybridVoiceInputService(
 
     if (event.type === 'start') state = 'listening';
     if (event.type === 'error') {
-      if (activeProvider === primary) primaryFailed = true;
+      if (activeProvider === primary && !TRANSIENT_PRIMARY_ERRORS.has(event.error)) {
+        primaryFailed = true;
+      }
       removeActiveProviderSubscription();
       activeProvider = null;
       state = 'idle';
@@ -205,6 +210,7 @@ export function createAndroidHybridVoiceInputService(
 
     releaseForBackground() {
       if (activeProvider) service.abort();
+      primaryFailed = false;
       primary.releaseForBackground();
       fallback.releaseForBackground();
     },

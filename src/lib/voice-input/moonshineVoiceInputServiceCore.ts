@@ -51,10 +51,14 @@ function reportModelLoadError(error: unknown) {
 }
 
 function calculateVolume(samples: Float32Array) {
-  if (samples.length === 0) return 0;
+  if (samples.length === 0) return -2;
   let sum = 0;
   for (const sample of samples) sum += sample * sample;
-  return Math.sqrt(sum / samples.length);
+  const rms = Math.sqrt(sum / samples.length);
+  if (rms <= 0) return -2;
+  const db = 20 * Math.log10(rms);
+  const normalized = Math.max(0, Math.min(1, (db + 50) / 50));
+  return -2 + normalized * 12;
 }
 
 export function createMoonshineVoiceInputService(
@@ -243,7 +247,12 @@ export function createMoonshineVoiceInputService(
           return;
         }
         const remaining = maxSamples - samples.length;
-        if (remaining > 0) samples.push(...Array.from(chunk.slice(0, remaining)));
+        if (remaining > 0) {
+          const count = Math.min(remaining, chunk.length);
+          for (let i = 0; i < count; i += 1) {
+            samples.push(chunk[i]);
+          }
+        }
         emit({ type: 'volume', value: calculateVolume(chunk) });
         if (samples.length >= maxSamples) service.stop();
       });

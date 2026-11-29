@@ -442,3 +442,51 @@ test('Moonshine trims excess silence with pre-roll/post-roll and strips Japanese
     ],
   );
 });
+
+test('Moonshine handles large PCM chunks without stack overflow', async () => {
+  const fake = makeNative();
+  fake.native.createEngine = async () => ({
+    async transcribeSamples() {
+      return { text: '長時間テスト' };
+    },
+    async destroy() {},
+  });
+  const service = makeService(fake.native);
+  const events: VoiceInputEvent[] = [];
+  service.subscribe((event) => events.push(event));
+
+  await service.start();
+  const largeChunk = new Float32Array(150_000).fill(0.1);
+  fake.emit(Array.from(largeChunk));
+  service.stop();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.deepEqual(
+    events.filter((event) => event.type !== 'volume'),
+    [
+      { type: 'start' },
+      { type: 'result', transcript: '長時間テスト', isFinal: true },
+      { type: 'end' },
+    ],
+  );
+});
+
+test('Moonshine emits volume events in the -2..10 dB scale expected by ReminderInputSheet', async () => {
+  const fake = makeNative();
+  const service = makeService(fake.native);
+  const volumes: number[] = [];
+  service.subscribe((event) => {
+    if (event.type === 'volume') volumes.push(event.value);
+  });
+
+  await service.start();
+  fake.emit(new Array(160).fill(0));
+  fake.emit(new Array(160).fill(0.05));
+  fake.emit(new Array(160).fill(1));
+  service.abort();
+
+  assert.equal(volumes.length, 3);
+  assert.equal(volumes[0], -2);
+  assert.ok(volumes[1] > -2 && volumes[1] < 10);
+  assert.equal(volumes[2], 10);
+});
