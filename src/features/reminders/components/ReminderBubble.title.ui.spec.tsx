@@ -94,3 +94,24 @@ test.each(['買い物', '来週までに健康診断の予約をする', 'iPhone
     expect(view.getByLabelText('このシャボン玉を削除する')).toBeOnTheScreen();
   },
 );
+
+test('bubble title and time cap font scaling and prevent time wrapping or clip truncation', async () => {
+  const reminder = makeReminder('薬を飲む');
+  const view = await render(
+    <ReminderBubble
+      reminder={reminder}
+      index={0}
+      size={112}
+      currentDate={new Date(2030, 4, 12, 10)}
+      onPress={jest.fn()}
+    />,
+  );
+
+  const bubbleTitle = view.getByText('薬を飲む');
+  const bubbleTime = view.getByText('今日 12:00');
+
+  expect(bubbleTitle.props.maxFontSizeMultiplier).toBe(1.2);
+  expect(bubbleTime.props.maxFontSizeMultiplier).toBe(1.2);
+  expect(bubbleTime.props.numberOfLines).toBe(1);
+  expect(bubbleTime.props.ellipsizeMode).toBe('tail');
+});
