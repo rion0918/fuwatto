@@ -551,10 +551,7 @@ describe('SettingsScreen raise-to-speak setup', () => {
     await fireEvent.press(view.getByLabelText('左右に傾けて音声入力の設定をキャンセル'));
 
     await waitFor(() => {
-      expect(mockSettingsUpdate).toHaveBeenLastCalledWith({
-        raiseToSpeakEnabled: false,
-        raiseToSpeakIntroSeen: false,
-      });
+      expect(mockSettingsUpdate).not.toHaveBeenCalled();
       expect(view.queryByText('開始の動きを確認できました')).toBeNull();
     });
     view.unmount();
@@ -566,7 +563,7 @@ describe('SettingsScreen raise-to-speak setup', () => {
     const enabledSwitch = view.getByLabelText('左右に傾けて音声入力');
     await fireEvent(enabledSwitch, 'valueChange', true);
     await waitFor(() => {
-      expect(mockSettingsUpdate).toHaveBeenCalledWith({ raiseToSpeakEnabled: true });
+      expect(mockSettingsUpdate).not.toHaveBeenCalled();
       expect(view.getByLabelText('左右に傾けて音声入力を使ってみる')).toBeOnTheScreen();
     });
 

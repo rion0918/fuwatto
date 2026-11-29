@@ -1,6 +1,5 @@
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
 import type { ComponentProps } from 'react';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
@@ -21,14 +20,8 @@ import {
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 
 import { useNotificationDevStore } from '../../reminders/stores/notificationDevStore';
-import {
-  RaiseToSpeakIntroModal,
-  type RaiseToSpeakCalibrationPhase,
-} from '../../reminders/components/RaiseToSpeakIntroModal';
-import {
-  useRaiseToSpeakGesture,
-  type RaiseToSpeakGestureStopReason,
-} from '../../reminders/hooks/useRaiseToSpeakGesture';
+import { RaiseToSpeakIntroModal } from '../../reminders/components/RaiseToSpeakIntroModal';
+import { useRaiseToSpeakCalibration } from '../../reminders/hooks/useRaiseToSpeakCalibration';
 import { useAppServices } from '../../../bootstrap/appServicesContext';
 import { SettingRow } from '../components/SettingRow';
 import {
@@ -286,11 +279,7 @@ export function SettingsScreen() {
   const [isAnalyticsPreferenceLoading, setIsAnalyticsPreferenceLoading] = useState(true);
   const [isPurchaseActionPending, setIsPurchaseActionPending] = useState(false);
   const [isRaiseToSpeakUpdatePending, setIsRaiseToSpeakUpdatePending] = useState(false);
-  const [isRaiseToSpeakSetupBusy, setIsRaiseToSpeakSetupBusy] = useState(false);
-  const [isRaiseToSpeakCalibrating, setIsRaiseToSpeakCalibrating] = useState(false);
-  const [raiseToSpeakCalibrationPhase, setRaiseToSpeakCalibrationPhase] =
-    useState<RaiseToSpeakCalibrationPhase>('intro');
-  const [raiseToSpeakSetupMessage, setRaiseToSpeakSetupMessage] = useState<string | null>(null);
+  const [isRaiseToSpeakIntroOpen, setIsRaiseToSpeakIntroOpen] = useState(false);
   const [legalDocument, setLegalDocument] = useState<LegalDocument | null>(null);
   const isPreviousTimeUpdateRequestedRef = useRef(false);
   const isAllDayTimeUpdateRequestedRef = useRef(false);
@@ -340,21 +329,6 @@ export function SettingsScreen() {
       subscription.remove();
     };
   }, [refreshNotificationPermissionStatus, refreshProAccess]);
-
-  useEffect(() => {
-    if (!isRaiseToSpeakCalibrating) return undefined;
-
-    const subscription = AppState.addEventListener('change', (nextAppState) => {
-      if (nextAppState === 'background') {
-        setRaiseToSpeakCalibrationPhase('awaiting-tilt');
-        setRaiseToSpeakSetupMessage(null);
-      }
-    });
-
-    return () => {
-      subscription.remove();
-    };
-  }, [isRaiseToSpeakCalibrating]);
 
   const savePreviousTime = async (value: string) => {
     if (
@@ -498,15 +472,15 @@ export function SettingsScreen() {
     setIsRaiseToSpeakUpdatePending(true);
     try {
       if (!enabled) {
-        setIsRaiseToSpeakCalibrating(false);
-        setRaiseToSpeakCalibrationPhase('intro');
-        setRaiseToSpeakSetupMessage(null);
+        resetRaiseToSpeakCalibration();
+        setIsRaiseToSpeakIntroOpen(false);
         await update({ raiseToSpeakEnabled: false, raiseToSpeakIntroSeen: true });
         return;
       }
 
       if (!settings.raiseToSpeakIntroSeen) {
-        await update({ raiseToSpeakEnabled: true });
+        resetRaiseToSpeakCalibration();
+        setIsRaiseToSpeakIntroOpen(true);
         return;
       }
 
@@ -517,7 +491,7 @@ export function SettingsScreen() {
       }
 
       if (result.status === 'permission-denied') {
-        setRaiseToSpeakCalibrationPhase('intro');
+        resetRaiseToSpeakCalibration();
         const permissionLabel = Platform.OS === 'android' ? 'マイク' : 'マイクとモーション';
         const actions = result.canAskAgain
           ? [{ text: 'OK' }]
@@ -549,125 +523,36 @@ export function SettingsScreen() {
     }
   };
 
-  const handleDismissRaiseToSpeakIntro = useCallback(() => {
-    if (isRaiseToSpeakSetupBusy) return;
-
-    setRaiseToSpeakSetupMessage(null);
-    setIsRaiseToSpeakCalibrating(false);
-    setRaiseToSpeakCalibrationPhase('intro');
-    void update({ raiseToSpeakEnabled: false, raiseToSpeakIntroSeen: false });
-  }, [isRaiseToSpeakSetupBusy, update]);
-
-  const handlePrepareRaiseToSpeak = useCallback(async () => {
-    if (isRaiseToSpeakSetupBusy) return;
-
-    setIsRaiseToSpeakSetupBusy(true);
-    setRaiseToSpeakCalibrationPhase('preparing');
-    setRaiseToSpeakSetupMessage(null);
-    try {
-      const result = await raiseToSpeak.prepare();
-      if (result.status === 'ready') {
-        setIsRaiseToSpeakCalibrating(true);
-        setRaiseToSpeakCalibrationPhase('awaiting-tilt');
-        return;
-      }
-
-      if (result.status === 'permission-denied') {
-        setRaiseToSpeakCalibrationPhase('intro');
-        const permissionLabel = Platform.OS === 'android' ? 'マイク' : 'マイクとモーション';
-        const message = result.canAskAgain
-          ? `${permissionLabel}の権限を許可してください。`
-          : `端末の設定で${permissionLabel}の権限を許可してください。`;
-        setRaiseToSpeakSetupMessage(message);
-        if (!result.canAskAgain) {
-          Alert.alert('権限が必要です', message, [
-            { text: 'あとで', style: 'cancel' },
-            { text: '設定を開く', onPress: () => void Linking.openSettings() },
-          ]);
-        }
-        return;
-      }
-
-      const message = {
-        'motion-unavailable': 'この端末ではモーション検出を利用できません。',
-        'model-unavailable':
-          '音声モデルを読み込めません。アプリを再起動するか、手入力を利用してください。',
-        'speech-unavailable': 'この端末では日本語の音声認識を利用できません。',
-      }[result.status];
-      setRaiseToSpeakCalibrationPhase('intro');
-      setRaiseToSpeakSetupMessage(message);
-    } catch {
-      setRaiseToSpeakCalibrationPhase('intro');
-      setRaiseToSpeakSetupMessage('音声入力の準備を完了できませんでした。');
-    } finally {
-      setIsRaiseToSpeakSetupBusy(false);
-    }
-  }, [isRaiseToSpeakSetupBusy, raiseToSpeak]);
-
-  const handleRaiseToSpeakCalibrationStart = useCallback(() => {
-    if (
-      !isRaiseToSpeakCalibrating ||
-      isRaiseToSpeakSetupBusy ||
-      raiseToSpeakCalibrationPhase !== 'awaiting-tilt'
-    ) {
-      return;
-    }
-
-    setRaiseToSpeakCalibrationPhase('awaiting-upright');
-    setRaiseToSpeakSetupMessage(null);
-    void Haptics.selectionAsync().catch(() => {});
-  }, [isRaiseToSpeakCalibrating, isRaiseToSpeakSetupBusy, raiseToSpeakCalibrationPhase]);
-
-  const handleRaiseToSpeakCalibrationStop = useCallback(
-    async (reason: RaiseToSpeakGestureStopReason) => {
-      if (
-        !isRaiseToSpeakCalibrating ||
-        isRaiseToSpeakSetupBusy ||
-        raiseToSpeakCalibrationPhase !== 'awaiting-upright'
-      ) {
-        return;
-      }
-
-      if (reason !== 'portrait') {
-        setRaiseToSpeakCalibrationPhase('awaiting-tilt');
-        setRaiseToSpeakSetupMessage('いったん縦に戻して、もう一度傾けてください。');
-        return;
-      }
-
-      setIsRaiseToSpeakSetupBusy(true);
-      setRaiseToSpeakCalibrationPhase('saving');
-      try {
-        await update({
-          raiseToSpeakEnabled: true,
-          raiseToSpeakIntroSeen: true,
-        });
-        setIsRaiseToSpeakCalibrating(false);
-        setRaiseToSpeakCalibrationPhase('success');
-        setRaiseToSpeakSetupMessage(null);
-        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      } catch {
-        setIsRaiseToSpeakCalibrating(false);
-        setRaiseToSpeakCalibrationPhase('intro');
-        setRaiseToSpeakSetupMessage('設定を保存できませんでした。もう一度お試しください。');
-      } finally {
-        setIsRaiseToSpeakSetupBusy(false);
-      }
-    },
-    [isRaiseToSpeakCalibrating, isRaiseToSpeakSetupBusy, raiseToSpeakCalibrationPhase, update],
-  );
-
   const {
+    isBusy: isRaiseToSpeakSetupBusy,
+    phase: raiseToSpeakCalibrationPhase,
+    setupMessage: raiseToSpeakSetupMessage,
+    setupFailureReason: raiseToSpeakSetupFailureReason,
+    permissionCanAskAgain: raiseToSpeakPermissionCanAskAgain,
     sensorStatus: raiseToSpeakSensorStatus,
     sensorFailureReason: raiseToSpeakSensorFailureReason,
     retrySensor: retryRaiseToSpeakSensor,
     tiltProgress: raiseToSpeakTiltProgress,
-  } = useRaiseToSpeakGesture({
-    enabled: isRaiseToSpeakCalibrating,
-    blocked: isRaiseToSpeakSetupBusy,
-    trackTiltProgress: isRaiseToSpeakCalibrating,
-    onStart: handleRaiseToSpeakCalibrationStart,
-    onStop: handleRaiseToSpeakCalibrationStop,
+    handlePrepare: handlePrepareRaiseToSpeak,
+    resetCalibration: resetRaiseToSpeakCalibration,
+    completeSuccess: completeRaiseToSpeakSuccess,
+    handleOpenSettings: handleOpenRaiseToSpeakSettings,
+  } = useRaiseToSpeakCalibration({
+    prepareRaiseToSpeak: raiseToSpeak.prepare,
+    onCalibrationSuccess: async () => {
+      await update({
+        raiseToSpeakEnabled: true,
+        raiseToSpeakIntroSeen: true,
+      });
+    },
   });
+
+  const handleDismissRaiseToSpeakIntro = useCallback(() => {
+    if (isRaiseToSpeakSetupBusy) return;
+
+    resetRaiseToSpeakCalibration();
+    setIsRaiseToSpeakIntroOpen(false);
+  }, [isRaiseToSpeakSetupBusy, resetRaiseToSpeakCalibration]);
 
   const handleOpenProPaywall = async () => {
     if (isPurchaseActionPending) return;
@@ -1137,20 +1022,23 @@ export function SettingsScreen() {
       />
       <LegalDocumentModal document={legalDocument} onClose={() => setLegalDocument(null)} />
       <RaiseToSpeakIntroModal
-        visible={Boolean(
-          settings?.raiseToSpeakEnabled &&
-          (!settings.raiseToSpeakIntroSeen || raiseToSpeakCalibrationPhase === 'success'),
-        )}
+        visible={Boolean(isRaiseToSpeakIntroOpen || raiseToSpeakCalibrationPhase === 'success')}
         busy={isRaiseToSpeakSetupBusy}
         phase={raiseToSpeakCalibrationPhase}
         message={raiseToSpeakSetupMessage}
+        setupFailureReason={raiseToSpeakSetupFailureReason}
+        permissionCanAskAgain={raiseToSpeakPermissionCanAskAgain}
         sensorStatus={raiseToSpeakSensorStatus}
         sensorFailureReason={raiseToSpeakSensorFailureReason}
         tiltProgress={raiseToSpeakTiltProgress}
         onEnable={() => void handlePrepareRaiseToSpeak()}
         onDismiss={handleDismissRaiseToSpeakIntro}
+        onOpenSettings={handleOpenRaiseToSpeakSettings}
         onRetry={retryRaiseToSpeakSensor}
-        onSuccessComplete={() => setRaiseToSpeakCalibrationPhase('intro')}
+        onSuccessComplete={() => {
+          completeRaiseToSpeakSuccess();
+          setIsRaiseToSpeakIntroOpen(false);
+        }}
       />
     </AppScreen>
   );
