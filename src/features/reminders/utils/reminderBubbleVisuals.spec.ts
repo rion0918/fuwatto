@@ -82,3 +82,12 @@ test('bubble dimensions expand for enlarged font scale on narrow boards while ke
   assert.equal(normal.height, 112);
   assert.ok(enlarged.height > normal.height);
 });
+
+test('long and veryLong bubbles preserve 1.0x baseline dimensions', () => {
+  const longNormal = getReminderBubbleDimensions(13, 390, 622, undefined, 1);
+  const veryLongNormal = getReminderBubbleDimensions(25, 390, 622, undefined, 1);
+
+  assert.equal(longNormal.height, 142);
+  assert.equal(longNormal.width, 156);
+  assert.equal(veryLongNormal.height, 162);
+});

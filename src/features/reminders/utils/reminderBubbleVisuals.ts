@@ -55,10 +55,16 @@ export function getReminderBubbleDimensions(
     bucket === 'short' ? 96 : bucket === 'medium' ? 112 : bucket === 'long' ? 128 : 148;
   const titleFontSize = bucket === 'short' ? 20 : bucket === 'medium' ? 18 : 16;
   const titleLineHeight = titleFontSize + 4;
-  const titleLineCount = bucket === 'short' ? 1 : 2;
+  const baseTitleLineCount =
+    bucket === 'short' ? 1 : bucket === 'medium' ? 2 : bucket === 'long' ? 4 : 5;
+  const renderedTitleLineCount = bucket === 'short' ? 1 : 2;
   const effectiveFontScale = clamp(fontScale, 1, MAX_BUBBLE_FONT_SCALE);
   const measuredTextHeight =
-    measuredTitleHeight ?? titleLineHeight * titleLineCount * effectiveFontScale;
+    measuredTitleHeight ??
+    Math.max(
+      titleLineHeight * baseTitleLineCount,
+      titleLineHeight * renderedTitleLineCount * effectiveFontScale,
+    );
   const contentHeight = measuredTextHeight + 36 + 6 + 20 * effectiveFontScale;
   const edgeClearance = Math.min(boardWidth, boardHeight) * 0.055;
   const height = Math.round(

@@ -8,7 +8,7 @@ import {
   type ComponentProps,
 } from 'react';
 import type { LayoutChangeEvent, ViewStyle } from 'react-native';
-import { PixelRatio, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -133,13 +133,17 @@ function unitFromHash(seed: number, salt: number) {
   return ((hash ^ (hash >>> 16)) >>> 0) / 4294967295;
 }
 
-function getBubbleDimensions(reminder: Reminder, boardSize: BoardSize): BubbleDimensions {
+function getBubbleDimensions(
+  reminder: Reminder,
+  boardSize: BoardSize,
+  fontScale: number,
+): BubbleDimensions {
   return getReminderBubbleDimensions(
     getReminderTitleVisualLength(reminder.title),
     boardSize.width,
     boardSize.height,
     undefined,
-    PixelRatio.getFontScale(),
+    fontScale,
   );
 }
 
@@ -147,13 +151,14 @@ function selectVisibleReminders(
   reminders: Reminder[],
   boardSize: BoardSize,
   verticalLayoutMode: BubbleVerticalLayoutMode,
+  fontScale: number,
 ) {
   if (boardSize.width === 0 || boardSize.height === 0) {
     return { bubbleLayouts: [], overflowBubble: null, overflowCount: 0 };
   }
   const candidates = reminders.slice(0, 12).map((reminder) => ({
     id: reminder.id,
-    dimensions: getBubbleDimensions(reminder, boardSize),
+    dimensions: getBubbleDimensions(reminder, boardSize, fontScale),
   }));
   for (let count = candidates.length; count >= 0; count -= 1) {
     const items = candidates.slice(0, count);
@@ -405,9 +410,10 @@ export const ReminderBubbleBoard = memo(function ReminderBubbleBoard({
   const [boardSize, setBoardSize] = useState<BoardSize>({ width: 0, height: 0 });
   const [colorReferenceDate, setColorReferenceDate] = useState(() => new Date());
   const lastMeasuredContentModeRef = useRef(boardContentMode);
+  const { fontScale } = useWindowDimensions();
   const calculatedBoardLayout = useMemo(
-    () => selectVisibleReminders(reminders, boardSize, verticalLayoutMode),
-    [boardSize, reminders, verticalLayoutMode],
+    () => selectVisibleReminders(reminders, boardSize, verticalLayoutMode, fontScale),
+    [boardSize, fontScale, reminders, verticalLayoutMode],
   );
   const frozenBoardLayoutRef = useRef<SelectedBoardLayout>(calculatedBoardLayout);
   const hasCommittedBoardLayoutRef = useRef(false);
