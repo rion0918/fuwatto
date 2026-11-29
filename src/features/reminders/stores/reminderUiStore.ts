@@ -8,6 +8,7 @@ export type ReminderDateOffset = 0 | 1 | 2;
 type QuickAddOptions = {
   focusTitle?: boolean;
   inputMode?: QuickAddInputMode;
+  dateOffset?: ReminderDateOffset;
 };
 
 export type QuickAddInputMode = 'text' | 'voice';
@@ -39,7 +40,7 @@ type ReminderUiState = {
   setTargetTime: (time: string) => void;
   setAutomaticTargetTime: (time: string) => void;
   setAllDay: (allDay: boolean) => void;
-  resetInput: (defaultTime?: string) => void;
+  resetInput: (defaultTime?: string, defaultDateOffset?: ReminderDateOffset) => void;
 };
 
 const initialState = {
@@ -58,6 +59,10 @@ const initialState = {
   allDay: false,
 };
 
+function getDatePresetForOffset(dateOffset: ReminderDateOffset): ReminderDatePreset {
+  return dateOffset === 0 ? 'today' : dateOffset === 1 ? 'tomorrow' : 'dayAfterTomorrow';
+}
+
 export const useReminderUiStore = create<ReminderUiState>((set) => ({
   ...initialState,
   openQuickAdd: (defaultTime = '08:00', options) =>
@@ -75,6 +80,8 @@ export const useReminderUiStore = create<ReminderUiState>((set) => ({
         };
       }
 
+      const dateOffset = options?.dateOffset ?? 0;
+
       return {
         isQuickAddOpen: true,
         shouldFocusTitleOnOpen,
@@ -82,8 +89,8 @@ export const useReminderUiStore = create<ReminderUiState>((set) => ({
         isQuickAddPickerOpen: false,
         voiceInputRequestId,
         title: '',
-        dateOffset: 0,
-        datePreset: 'today',
+        dateOffset,
+        datePreset: getDatePresetForOffset(dateOffset),
         customTargetDate: null,
         timeDigits: timeToDigits(defaultTime),
         timeTouched: false,
@@ -105,7 +112,7 @@ export const useReminderUiStore = create<ReminderUiState>((set) => ({
   setDateOffset: (dateOffset) =>
     set({
       dateOffset,
-      datePreset: dateOffset === 0 ? 'today' : dateOffset === 1 ? 'tomorrow' : 'dayAfterTomorrow',
+      datePreset: getDatePresetForOffset(dateOffset),
       customTargetDate: null,
     }),
   setPresetTargetDate: (datePreset, customTargetDate) => set({ datePreset, customTargetDate }),
@@ -114,11 +121,11 @@ export const useReminderUiStore = create<ReminderUiState>((set) => ({
   setTargetTime: (time) => set({ timeDigits: timeToDigits(time), timeTouched: true }),
   setAutomaticTargetTime: (time) => set({ timeDigits: timeToDigits(time) }),
   setAllDay: (allDay) => set({ allDay }),
-  resetInput: (defaultTime = '08:00') =>
+  resetInput: (defaultTime = '08:00', defaultDateOffset: ReminderDateOffset = 0) =>
     set({
       title: '',
-      dateOffset: 0,
-      datePreset: 'today',
+      dateOffset: defaultDateOffset,
+      datePreset: getDatePresetForOffset(defaultDateOffset),
       customTargetDate: null,
       timeDigits: timeToDigits(defaultTime),
       timeTouched: false,

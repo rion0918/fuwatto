@@ -184,4 +184,58 @@ describe('ReminderInputSheet custom time selection', () => {
     expect(useReminderUiStore.getState().timeTouched).toBe(false);
     expect(view.getByRole('button', { name: '追加' })).not.toBeDisabled();
   });
+
+  it('refreshes today reference date when reopened after midnight', async () => {
+    jest.setSystemTime(new Date(2030, 4, 12, 23, 50));
+    await act(async () => {
+      useReminderUiStore.getState().openQuickAdd('23:55');
+    });
+    const view = await render(<ReminderInputSheet defaultTargetTime="23:55" />);
+    expect(view.getByText('2030/5/12（日）')).toBeTruthy();
+
+    await act(async () => {
+      useReminderUiStore.getState().closeQuickAdd();
+    });
+
+    jest.setSystemTime(new Date(2030, 4, 13, 0, 5));
+    await act(async () => {
+      useReminderUiStore.getState().openQuickAdd('08:00');
+    });
+
+    expect(view.getByText('2030/5/13（月）')).toBeTruthy();
+  });
+
+  it('initializes to tomorrow and allows saving when defaultDateOffset is 1', async () => {
+    jest.setSystemTime(new Date(2030, 4, 12, 23, 56));
+    await act(async () => {
+      useReminderUiStore.getState().openQuickAdd('08:00', { dateOffset: 1 });
+    });
+    const view = await render(
+      <ReminderInputSheet defaultTargetTime="08:00" defaultDateOffset={1} />,
+    );
+
+    expect(useReminderUiStore.getState().dateOffset).toBe(1);
+    expect(view.getByText('2030/5/13（月）')).toBeTruthy();
+    expect(view.getByRole('button', { name: '追加' })).not.toBeDisabled();
+  });
+
+  it('blocks saving when target time passes while the sheet is open', async () => {
+    const onSave = jest.fn().mockResolvedValue(undefined);
+    jest.setSystemTime(new Date(2030, 4, 12, 17, 59));
+    await act(async () => {
+      useReminderUiStore.getState().openQuickAdd('18:00');
+    });
+    const view = await render(<ReminderInputSheet defaultTargetTime="18:00" onSave={onSave} />);
+
+    await fireEvent.changeText(view.getByPlaceholderText('例: 牛乳を買う'), '牛乳を買う');
+
+    jest.setSystemTime(new Date(2030, 4, 12, 18, 1));
+    await fireEvent.press(view.getByRole('button', { name: '追加' }));
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(
+      view.getAllByText('過去の日時は選べません。お知らせを受け取る未来の日時を選んでください。')
+        .length,
+    ).toBeGreaterThanOrEqual(1);
+  });
 });

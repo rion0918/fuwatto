@@ -147,6 +147,10 @@ export function HomeScreen() {
     () => getNextAvailableTimeForToday(new Date(), quickAddPresets) ?? quickAddPresets[0].time,
     [quickAddPresets],
   );
+  const getQuickAddDefaultDateOffset = useCallback(
+    (): 0 | 1 => (getNextAvailableTimeForToday(new Date(), quickAddPresets) === null ? 1 : 0),
+    [quickAddPresets],
+  );
   const isQuickAddOpenRef = useRef(false);
   const isSavingRef = useRef(false);
   const isQuickAddRequestPendingRef = useRef(false);
@@ -251,9 +255,12 @@ export function HomeScreen() {
         analytics.captureQuickAddOpened({ source, inputMode: options?.inputMode ?? 'text' });
       }
       isQuickAddOpenRef.current = true;
-      openQuickAdd(getQuickAddDefaultTime(), options);
+      openQuickAdd(getQuickAddDefaultTime(), {
+        ...options,
+        dateOffset: getQuickAddDefaultDateOffset(),
+      });
     },
-    [analytics, getQuickAddDefaultTime, openQuickAdd],
+    [analytics, getQuickAddDefaultDateOffset, getQuickAddDefaultTime, openQuickAdd],
   );
 
   const showActiveLimitPaywall = useCallback(
@@ -1333,6 +1340,7 @@ export function HomeScreen() {
 
       <ReminderInputSheet
         defaultTargetTime={getQuickAddDefaultTime()}
+        defaultDateOffset={getQuickAddDefaultDateOffset()}
         allDayNotifyTime={settings?.allDayNotifyTime}
         presets={quickAddPresets}
         isSaving={isSaving}

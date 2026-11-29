@@ -3,6 +3,7 @@ import type { ComponentProps } from 'react';
 import {
   AccessibilityInfo,
   Alert,
+  AppState,
   Keyboard,
   Linking,
   Modal,
@@ -49,6 +50,7 @@ type VoiceInputStatus = 'idle' | 'starting' | 'listening' | 'stopping';
 
 export type ReminderInputSheetProps = {
   defaultTargetTime?: string;
+  defaultDateOffset?: 0 | 1 | 2;
   allDayNotifyTime?: string;
   presets?: TimePreset[];
   isSaving?: boolean;
@@ -105,6 +107,7 @@ function voiceErrorMessage(error: string) {
 
 export function ReminderInputSheet({
   defaultTargetTime = '08:00',
+  defaultDateOffset = 0,
   allDayNotifyTime = '09:00',
   presets = DEFAULT_TIME_PRESETS,
   isSaving = false,
@@ -160,7 +163,27 @@ export function ReminderInputSheet({
     () => 18 + safeAreaInsets.bottom,
     [safeAreaInsets.bottom],
   );
-  const minCustomDate = useMemo(() => startOfDay(new Date()), []);
+  const [referenceDate, setReferenceDate] = useState(() => startOfDay(new Date()));
+  const refreshReferenceDate = useCallback(() => {
+    const nextReferenceDate = startOfDay(new Date());
+    setReferenceDate((prev) =>
+      prev.getTime() === nextReferenceDate.getTime() ? prev : nextReferenceDate,
+    );
+    return nextReferenceDate;
+  }, []);
+  const minCustomDate = referenceDate;
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextAppState) => {
+      if (nextAppState === 'active') {
+        refreshReferenceDate();
+      }
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, [refreshReferenceDate]);
 
   const isOpen = useReminderUiStore((state) => state.isQuickAddOpen);
   const shouldFocusTitleOnOpen = useReminderUiStore((state) => state.shouldFocusTitleOnOpen);
@@ -201,8 +224,8 @@ export function ReminderInputSheet({
       return new Date(`${customTargetDate}T00:00:00`);
     }
 
-    return addDays(new Date(), dateOffset);
-  }, [customTargetDate, dateOffset]);
+    return addDays(referenceDate, dateOffset);
+  }, [customTargetDate, dateOffset, referenceDate]);
 
   const currentUiDateRef = useRef('');
   const currentUiTimeRef = useRef(time);
@@ -641,13 +664,15 @@ export function ReminderInputSheet({
       return;
     }
 
+    refreshReferenceDate();
+
     if (!isPresentedRef.current && !isClosingRef.current) {
       isPresentedRef.current = true;
       isClosingRef.current = false;
       isSaveRequestedRef.current = false;
       resetDraftTitle();
       setTitleNotice(null);
-      resetInput(defaultTargetTime);
+      resetInput(defaultTargetTime, defaultDateOffset);
       const focusRequestId = titleFocusRequestIdRef.current + 1;
       titleFocusRequestIdRef.current = focusRequestId;
       pendingTitleFocusRequestIdRef.current = shouldFocusTitleOnOpen ? focusRequestId : null;
@@ -661,11 +686,13 @@ export function ReminderInputSheet({
       }
     }
   }, [
+    defaultDateOffset,
     defaultTargetTime,
     dismissalVersion,
     invalidateTitleFocusRequest,
     isOpen,
     quickAddInputMode,
+    refreshReferenceDate,
     resetDraftTitle,
     resetInput,
     shouldFocusTitleOnOpen,
@@ -779,6 +806,29 @@ export function ReminderInputSheet({
         return;
       }
 
+      const now = new Date();
+      const latestReferenceDate = startOfDay(now);
+      setReferenceDate((prev) =>
+        prev.getTime() === latestReferenceDate.getTime() ? prev : latestReferenceDate,
+      );
+      const currentTargetDate = customTargetDate
+        ? new Date(`${customTargetDate}T00:00:00`)
+        : addDays(latestReferenceDate, dateOffset);
+      const currentTargetAt = buildTargetDateTime(currentTargetDate, time);
+      const currentEndOfTargetDay = set(currentTargetAt, {
+        hours: 23,
+        minutes: 59,
+        seconds: 59,
+        milliseconds: 999,
+      });
+      const isCurrentTargetFuture = allDay
+        ? currentEndOfTargetDay.getTime() > now.getTime()
+        : currentTargetAt.getTime() > now.getTime();
+      if (!isCurrentTargetFuture) {
+        setTitleNotice('過去の日時は選べません。お知らせを受け取る未来の日時を選んでください。');
+        return;
+      }
+
       setTitleNotice(null);
       setTitle(normalizedTitle);
       isSaveRequestedRef.current = true;
@@ -799,7 +849,17 @@ export function ReminderInputSheet({
         }
       }
     },
-    [isSaving, onSave, resetDraftTitle, resetTitle, setTitle],
+    [
+      allDay,
+      customTargetDate,
+      dateOffset,
+      isSaving,
+      onSave,
+      resetDraftTitle,
+      resetTitle,
+      setTitle,
+      time,
+    ],
   );
 
   const handleTitleEndEditing = useCallback((text: string) => {

@@ -53,3 +53,19 @@ test('quick add exposes picker visibility so raise-to-speak can pause', () => {
   store.getState().closeQuickAdd();
   assert.equal(store.getState().isQuickAddPickerOpen, false);
 });
+
+test('quick add can initialize and reset to tomorrow when no today slot remains', () => {
+  const store = useReminderUiStore;
+
+  store.getState().openQuickAdd('08:00', { dateOffset: 1 });
+  assert.equal(store.getState().dateOffset, 1);
+  assert.equal(store.getState().datePreset, 'tomorrow');
+  assert.equal(store.getState().customTargetDate, null);
+
+  store.getState().resetInput('08:00', 1);
+  assert.equal(store.getState().dateOffset, 1);
+  assert.equal(store.getState().datePreset, 'tomorrow');
+  assert.equal(store.getState().customTargetDate, null);
+
+  store.getState().closeQuickAdd();
+});
