@@ -223,3 +223,54 @@ test('Android requests microphone permission from Moonshine when the OS provider
   assert.equal(primary.calls.requestPermission, 0);
   assert.equal(fallback.calls.requestPermission, 1);
 });
+
+test('Android keeps using the OS provider after transient errors (no-speech, aborted, not-allowed)', async () => {
+  const transientErrors = ['no-speech', 'aborted', 'not-allowed'] as const;
+
+  for (const error of transientErrors) {
+    const primary = makeProvider({ status: 'ready', canAskAgain: true });
+    const fallback = makeProvider({ status: 'ready', canAskAgain: true });
+    const service = makeService(primary.provider, fallback.provider);
+
+    await service.start();
+    primary.emit({ type: 'error', error, message: `Transient error: ${error}` });
+    await service.start();
+
+    assert.equal(primary.calls.start, 2, `Expected primary to be reused after ${error}`);
+    assert.equal(fallback.calls.start, 0, `Expected fallback not to be used after ${error}`);
+  }
+});
+
+test('Android switches to Moonshine on the next session after service-not-allowed', async () => {
+  const primary = makeProvider({ status: 'ready', canAskAgain: true });
+  const fallback = makeProvider({ status: 'ready', canAskAgain: true });
+  const service = makeService(primary.provider, fallback.provider);
+
+  await service.start();
+  primary.emit({
+    type: 'error',
+    error: 'service-not-allowed',
+    message: 'Recognition service unavailable',
+  });
+  await service.start();
+
+  assert.equal(primary.calls.start, 1);
+  assert.equal(fallback.calls.start, 1);
+});
+
+test('Android re-evaluates the OS provider after releaseForBackground', async () => {
+  const primary = makeProvider({ status: 'ready', canAskAgain: true });
+  const fallback = makeProvider({ status: 'ready', canAskAgain: true });
+  const service = makeService(primary.provider, fallback.provider);
+
+  await service.start();
+  primary.emit({ type: 'error', error: 'interrupted', message: 'OS recognizer failed' });
+  await service.start();
+  assert.equal(fallback.calls.start, 1);
+
+  fallback.emit({ type: 'end' });
+  service.releaseForBackground();
+  await service.start();
+
+  assert.equal(primary.calls.start, 2);
+});

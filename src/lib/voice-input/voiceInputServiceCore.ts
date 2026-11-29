@@ -43,7 +43,8 @@ export type VoiceInputStartOptions = {
 };
 
 function normalizeSpeechRecognitionError(error: string): VoiceInputError {
-  if (error === 'not-allowed' || error === 'service-not-allowed') return 'not-allowed';
+  if (error === 'not-allowed') return 'not-allowed';
+  if (error === 'service-not-allowed') return 'service-not-allowed';
   if (error === 'no-speech') return 'no-speech';
   if (error === 'aborted') return 'aborted';
   if (error === 'interrupted' || error === 'audio-capture') return 'interrupted';
