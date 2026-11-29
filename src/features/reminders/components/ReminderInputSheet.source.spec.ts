@@ -174,7 +174,7 @@ test('successful quick add clears the title and keeps the input focused while th
     source.indexOf('const handleTitleEndEditing'),
   );
   const saveSuccessBlock = commitSaveBlock.slice(
-    commitSaveBlock.indexOf('await onSave?.(normalizedTitle);'),
+    commitSaveBlock.indexOf('await onSave?.(normalizedTitle, resolvedTargetDate);'),
     commitSaveBlock.indexOf('} catch {'),
   );
 

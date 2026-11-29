@@ -2490,7 +2490,7 @@ test('retryPendingNotifications waits for in-flight create and updatePreviousNot
 
 test('create captures requestedAt before waiting in the queue across local midnight', async (t) => {
   const dependencies = makeDependencies([]);
-  const initialTime = new Date(2030, 0, 1, 23, 59, 0);
+  const initialTime = new Date(2030, 0, 1, 23, 58, 0);
   t.mock.timers.enable({ apis: ['Date'], now: initialTime });
 
   try {
@@ -2526,8 +2526,8 @@ test('create captures requestedAt before waiting in the queue across local midni
 
     const creation = useCases.create({
       title: 'Late task',
-      dateOffset: 0,
-      targetTime: '23:59',
+      dateOffset: 1,
+      targetTime: '08:00',
     });
 
     t.mock.timers.tick(2 * 60 * 1000);
@@ -2535,8 +2535,62 @@ test('create captures requestedAt before waiting in the queue across local midni
 
     const [, created] = await Promise.all([retry, creation]);
 
-    assert.equal(created.reminder.targetAt, initialTime.toISOString());
+    assert.equal(created.reminder.targetAt, new Date(2030, 0, 2, 8, 0, 0).toISOString());
     assert.equal(listActiveNowTimestamps[1], initialTime.toISOString());
+  } finally {
+    t.mock.timers.reset();
+  }
+});
+
+test('create rejects when target time passes while waiting in the queue', async (t) => {
+  const dependencies = makeDependencies([]);
+  const initialTime = new Date(2030, 0, 1, 23, 58, 0);
+  t.mock.timers.enable({ apis: ['Date'], now: initialTime });
+
+  try {
+    let insertCalled = false;
+    const originalInsert = dependencies.reminders.insert;
+    dependencies.reminders.insert = async (input) => {
+      insertCalled = true;
+      return originalInsert(input);
+    };
+
+    const retryStarted = createDeferred();
+    const retryGate = createDeferred();
+    dependencies.reminders.listActive = async () => [
+      {
+        ...reminder,
+        id: 'blocking',
+        targetAt: new Date(2030, 0, 3, 8).toISOString(),
+        targetNotifyAt: new Date(2030, 0, 3, 8).toISOString(),
+        previousNotifyAt: new Date(2030, 0, 2, 20).toISOString(),
+        expiresAt: new Date(2030, 0, 3, 8).toISOString(),
+        previousNotificationId: 'existing-previous',
+        targetNotificationId: null,
+      },
+    ];
+    dependencies.notifications.scheduleTarget = async () => {
+      retryStarted.resolve();
+      await retryGate.promise;
+      return { status: 'scheduled', notificationId: 'blocking-target' };
+    };
+
+    const useCases = createReminderUseCases(dependencies);
+    const retry = useCases.retryPendingNotifications(initialTime);
+    await retryStarted.promise;
+
+    const creation = useCases.create({
+      title: 'Expired in queue',
+      dateOffset: 0,
+      targetTime: '23:59',
+    });
+
+    t.mock.timers.tick(2 * 60 * 1000);
+    retryGate.resolve();
+
+    await assert.rejects(creation, /Reminder target time must be in the future/);
+    await retry;
+    assert.equal(insertCalled, false);
   } finally {
     t.mock.timers.reset();
   }
@@ -2647,4 +2701,22 @@ test('deleteMany waits for all started cancellations to settle before rejecting 
   const followUpCancel = events.indexOf('follow-up-cancel:reminder-b');
   assert.ok(firstCancelEnd >= 0);
   assert.ok(followUpCancel > firstCancelEnd);
+});
+
+test('create rejects past target times', async () => {
+  const dependencies = makeDependencies([]);
+  const useCases = createReminderUseCases(dependencies);
+
+  await assert.rejects(
+    () =>
+      useCases.create(
+        {
+          title: 'Past task',
+          dateOffset: 0,
+          targetTime: '08:00',
+        },
+        { now: new Date(2030, 0, 1, 9, 0, 0) },
+      ),
+    /Reminder target time must be in the future/,
+  );
 });

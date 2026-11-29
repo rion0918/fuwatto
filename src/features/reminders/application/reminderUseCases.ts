@@ -125,6 +125,13 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
           previousNotifyTime: currentSettings.previousNotifyTime,
           now: requestedAt,
         });
+        const validationNow = options?.now ?? new Date();
+        if (
+          (requestedAllDay && schedule.expiresAt.getTime() <= validationNow.getTime()) ||
+          (!requestedAllDay && schedule.targetAt.getTime() <= validationNow.getTime())
+        ) {
+          throw new Error('Reminder target time must be in the future');
+        }
         const reminder = await reminders.insert({
           title,
           allDay: requestedAllDay,
