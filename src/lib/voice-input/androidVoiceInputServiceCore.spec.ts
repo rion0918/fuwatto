@@ -241,6 +241,23 @@ test('Android keeps using the OS provider after transient errors (no-speech, abo
   }
 });
 
+test('Android switches to Moonshine on the next session after service-not-allowed', async () => {
+  const primary = makeProvider({ status: 'ready', canAskAgain: true });
+  const fallback = makeProvider({ status: 'ready', canAskAgain: true });
+  const service = makeService(primary.provider, fallback.provider);
+
+  await service.start();
+  primary.emit({
+    type: 'error',
+    error: 'service-not-allowed',
+    message: 'Recognition service unavailable',
+  });
+  await service.start();
+
+  assert.equal(primary.calls.start, 1);
+  assert.equal(fallback.calls.start, 1);
+});
+
 test('Android re-evaluates the OS provider after releaseForBackground', async () => {
   const primary = makeProvider({ status: 'ready', canAskAgain: true });
   const fallback = makeProvider({ status: 'ready', canAskAgain: true });

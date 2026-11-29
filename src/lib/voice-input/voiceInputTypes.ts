@@ -13,7 +13,13 @@ export type VoiceInputAvailability =
   | { status: 'unsupported'; canAskAgain: false };
 
 export type VoiceInputError =
-  'not-allowed' | 'no-speech' | 'aborted' | 'interrupted' | 'model-unavailable' | 'unknown';
+  | 'not-allowed'
+  | 'service-not-allowed'
+  | 'no-speech'
+  | 'aborted'
+  | 'interrupted'
+  | 'model-unavailable'
+  | 'unknown';
 
 export type VoiceInputEvent =
   | { type: 'start' }

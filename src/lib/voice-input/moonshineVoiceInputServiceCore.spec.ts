@@ -445,8 +445,10 @@ test('Moonshine trims excess silence with pre-roll/post-roll and strips Japanese
 
 test('Moonshine handles large PCM chunks without stack overflow', async () => {
   const fake = makeNative();
+  let receivedSamples: number[] = [];
   fake.native.createEngine = async () => ({
-    async transcribeSamples() {
+    async transcribeSamples(samples) {
+      receivedSamples = samples;
       return { text: '長時間テスト' };
     },
     async destroy() {},
@@ -461,6 +463,9 @@ test('Moonshine handles large PCM chunks without stack overflow', async () => {
   service.stop();
   await new Promise((resolve) => setImmediate(resolve));
 
+  assert.equal(receivedSamples.length, 150_000);
+  assert.ok(Math.abs(receivedSamples[0] - 0.1) < 1e-6);
+  assert.ok(Math.abs(receivedSamples[149_999] - 0.1) < 1e-6);
   assert.deepEqual(
     events.filter((event) => event.type !== 'volume'),
     [
