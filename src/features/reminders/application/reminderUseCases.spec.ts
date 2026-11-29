@@ -2633,8 +2633,7 @@ test('deleteMany waits for all started cancellations to settle before rejecting 
   const followUpDelete = useCases.delete(reminderB.id);
 
   await cancelBStarted.promise;
-  await Promise.resolve();
-  await Promise.resolve();
+  await new Promise<void>((resolve) => setImmediate(resolve));
 
   assert.equal(bulkDeleteSettled, false);
   assert.equal(events.includes('follow-up-cancel:reminder-b'), false);
