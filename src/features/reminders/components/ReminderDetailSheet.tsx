@@ -201,6 +201,10 @@ export function ReminderDetailSheet({
   const scheduleEditSessionRef = useRef(0);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isTitleEditing, setIsTitleEditing] = useState(false);
+  const [activeTitleEditSession, setActiveTitleEditSession] = useState<{
+    session: number;
+    reminderId: string;
+  } | null>(null);
   const [isTitleSaving, setIsTitleSaving] = useState(false);
   const [titleNotice, setTitleNotice] = useState<string | null>(null);
   const [scheduleEditorReminderId, setScheduleEditorReminderId] = useState<string | null>(null);
@@ -230,6 +234,7 @@ export function ReminderDetailSheet({
     titleEditSessionRef.current += 1;
     shouldDiscardTitleEditRef.current = true;
     isTitleSaveRequestedRef.current = false;
+    setActiveTitleEditSession(null);
     setIsTitleEditing(false);
     setIsTitleSaving(false);
     draftTitleRef.current = reminder?.title ?? '';
@@ -255,6 +260,7 @@ export function ReminderDetailSheet({
   useEffect(() => {
     const displayedReminderId = displayedReminderIdRef.current;
     if (displayedReminderId !== null && displayedReminderId !== reminder?.id) {
+      discardTitleEdit();
       discardScheduleEdit();
     }
 
@@ -279,7 +285,7 @@ export function ReminderDetailSheet({
       isPresentedRef.current = true;
       sheetRef.current?.present();
     }
-  }, [discardScheduleEdit, reminder]);
+  }, [discardScheduleEdit, discardTitleEdit, reminder]);
 
   const handleDismiss = useCallback(() => {
     const closedReminderId = closingReminderIdRef.current ?? displayedReminderIdRef.current;
@@ -354,11 +360,13 @@ export function ReminderDetailSheet({
       return;
     }
 
-    titleEditSessionRef.current += 1;
+    const editSession = titleEditSessionRef.current + 1;
+    titleEditSessionRef.current = editSession;
     shouldDiscardTitleEditRef.current = false;
     isTitleSaveRequestedRef.current = false;
     draftTitleRef.current = reminder.title;
     setTitleNotice(null);
+    setActiveTitleEditSession({ session: editSession, reminderId: reminder.id });
     setIsTitleEditing(true);
 
     requestAnimationFrame(() => {
@@ -366,27 +374,45 @@ export function ReminderDetailSheet({
     });
   }, [isOpeningProPaywall, isScheduleEditorOpen, isScheduleSaving, isTitleSaving, reminder]);
 
-  const handleTitleTextChange = useCallback((text: string) => {
-    draftTitleRef.current = text;
-  }, []);
+  const handleTitleTextChange = useCallback(
+    (text: string) => {
+      if (
+        !reminder ||
+        !activeTitleEditSession ||
+        activeTitleEditSession.reminderId !== reminder.id ||
+        latestReminderIdRef.current !== activeTitleEditSession.reminderId ||
+        activeTitleEditSession.session !== titleEditSessionRef.current ||
+        shouldDiscardTitleEditRef.current
+      ) {
+        return;
+      }
+
+      draftTitleRef.current = text;
+    },
+    [activeTitleEditSession, reminder],
+  );
 
   const handleTitleEndEditing = useCallback(
     (text: string) => {
-      const editSession = titleEditSessionRef.current;
-
-      draftTitleRef.current = text;
-      setIsTitleEditing(false);
-
       if (
         !reminder ||
+        !activeTitleEditSession ||
+        activeTitleEditSession.reminderId !== reminder.id ||
+        latestReminderIdRef.current !== activeTitleEditSession.reminderId ||
+        activeTitleEditSession.session !== titleEditSessionRef.current ||
         shouldDiscardTitleEditRef.current ||
-        editSession !== titleEditSessionRef.current ||
         isTitleSaveRequestedRef.current
       ) {
         return;
       }
 
-      const normalizedTitle = text.trim();
+      const editSession = activeTitleEditSession.session;
+
+      draftTitleRef.current = text;
+      setActiveTitleEditSession(null);
+      setIsTitleEditing(false);
+
+      const normalizedTitle = text.replace(/\n/g, ' ').trim();
       const parsedTitle = reminderTitleSchema.safeParse(normalizedTitle);
 
       if (!parsedTitle.success) {
@@ -405,20 +431,32 @@ export function ReminderDetailSheet({
       setIsTitleSaving(true);
       void onUpdateTitle(reminder, parsedTitle.data)
         .then((updatedReminder) => {
+          if (editSession !== titleEditSessionRef.current) {
+            return;
+          }
+
           draftTitleRef.current = updatedReminder.title;
           setTitleNotice(null);
         })
         .catch((error) => {
+          if (editSession !== titleEditSessionRef.current) {
+            return;
+          }
+
           console.warn('Failed to update reminder title', error);
           draftTitleRef.current = reminder.title;
           setTitleNotice('タイトルを保存できませんでした');
         })
         .finally(() => {
+          if (editSession !== titleEditSessionRef.current) {
+            return;
+          }
+
           isTitleSaveRequestedRef.current = false;
           setIsTitleSaving(false);
         });
     },
-    [onUpdateTitle, reminder],
+    [activeTitleEditSession, onUpdateTitle, reminder],
   );
 
   const handleSchedulePress = useCallback(() => {
@@ -534,6 +572,7 @@ export function ReminderDetailSheet({
     if (
       !reminder ||
       isDeleting ||
+      isTitleSaving ||
       isScheduleSaving ||
       isOpeningProPaywall ||
       isDeleteRequestedRef.current
@@ -555,8 +594,12 @@ export function ReminderDetailSheet({
     isDeleting,
     isOpeningProPaywall,
     isScheduleSaving,
+    isTitleSaving,
     reminder,
   ]);
+
+  const isDeleteDisabled =
+    !reminder || isDeleting || isTitleSaving || isScheduleSaving || isOpeningProPaywall;
 
   return (
     <>
@@ -585,6 +628,7 @@ export function ReminderDetailSheet({
               <Text style={styles.kicker}>ふわっと思い出す予定</Text>
               {isTitleEditing ? (
                 <ImeSafeReminderTitleInput
+                  key={activeTitleEditSession?.session}
                   ref={titleInputRef}
                   accessibilityLabel="リマインダーのタイトル"
                   label="タイトル"
@@ -642,16 +686,14 @@ export function ReminderDetailSheet({
               accessibilityRole="button"
               accessibilityLabel="このシャボン玉を削除する"
               accessibilityState={{
-                disabled: !reminder || isDeleting || isScheduleSaving || isOpeningProPaywall,
+                disabled: isDeleteDisabled,
               }}
               onPress={handleDeletePress}
-              disabled={!reminder || isDeleting || isScheduleSaving || isOpeningProPaywall}
+              disabled={isDeleteDisabled}
               style={({ pressed }) => [
                 styles.deleteAction,
-                pressed && !isDeleting ? styles.deleteActionPressed : null,
-                !reminder || isDeleting || isScheduleSaving || isOpeningProPaywall
-                  ? styles.deleteActionDisabled
-                  : null,
+                pressed && !isDeleteDisabled ? styles.deleteActionPressed : null,
+                isDeleteDisabled ? styles.deleteActionDisabled : null,
               ]}
             >
               <View style={styles.deleteActionContent}>

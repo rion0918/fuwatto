@@ -123,7 +123,7 @@ test('reminder detail sheet edits and saves the title when its field loses focus
       /initialValue=\{draftTitleRef\.current\}/,
       /onTextChange=\{handleTitleTextChange\}/,
       /onEndEditing=\{handleTitleEndEditing\}/,
-      /const normalizedTitle = text\.trim\(\);/,
+      /const normalizedTitle = text\.replace\(\/\\n\/g, ' '\)\.trim\(\);/,
       /reminderTitleSchema\.safeParse\(normalizedTitle\)/,
       /discardTitleEdit\(\);/,
       /onAnimate=\{handleSheetAnimate\}/,

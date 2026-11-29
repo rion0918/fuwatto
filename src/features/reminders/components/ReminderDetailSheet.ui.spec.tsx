@@ -409,3 +409,157 @@ describe('ReminderDetailSheet schedule editing', () => {
     ).toBeOnTheScreen();
   });
 });
+
+describe('ReminderDetailSheet title editing', () => {
+  beforeEach(() => {
+    mockPresentDetail.mockClear();
+    mockDismissDetail.mockClear();
+    mockOnDetailDismiss = undefined;
+  });
+
+  it('ignores a late endEditing event from the previous reminder after switching reminders', async () => {
+    const firstReminder = makeReminder({ id: 'reminder-1', title: '銀行へ行く' });
+    const nextReminder = makeReminder({ id: 'reminder-2', title: '図書館へ行く' });
+    const props = {
+      onClose: jest.fn(),
+      onDelete: jest.fn(),
+      onUpdateTitle: jest.fn(),
+      onUpdateSchedule: jest.fn(),
+    };
+
+    const view = await render(<ReminderDetailSheet {...props} reminder={firstReminder} />);
+    await fireEvent.press(view.getByLabelText('タイトルを編集'));
+
+    const titleInput = view.getByLabelText('リマインダーのタイトル');
+    const staleOnEndEditing = titleInput.props.onEndEditing as (event: {
+      nativeEvent: { text: string };
+    }) => void;
+
+    await view.rerender(<ReminderDetailSheet {...props} reminder={nextReminder} />);
+    expect(view.queryByLabelText('リマインダーのタイトル')).toBeNull();
+    expect(view.getByText(nextReminder.title)).toBeOnTheScreen();
+
+    await act(async () => {
+      staleOnEndEditing({ nativeEvent: { text: '変更後のタイトル' } });
+    });
+
+    expect(props.onUpdateTitle).not.toHaveBeenCalled();
+
+    await fireEvent.press(view.getByLabelText('タイトルを編集'));
+    expect(view.getByLabelText('リマインダーのタイトル')).toBeOnTheScreen();
+
+    await act(async () => {
+      staleOnEndEditing({ nativeEvent: { text: '旧予定の遅延テキスト' } });
+    });
+
+    expect(props.onUpdateTitle).not.toHaveBeenCalled();
+    expect(view.getByLabelText('リマインダーのタイトル')).toBeOnTheScreen();
+  });
+
+  it('does not apply stale async title save error or completion to the next reminder', async () => {
+    const firstReminder = makeReminder({ id: 'reminder-1', title: '銀行へ行く' });
+    const nextReminder = makeReminder({ id: 'reminder-2', title: '図書館へ行く' });
+    let rejectFirstSave!: (error: unknown) => void;
+    const firstSavePromise = new Promise<Reminder>((_resolve, reject) => {
+      rejectFirstSave = reject;
+    });
+    const props = {
+      onClose: jest.fn(),
+      onDelete: jest.fn(),
+      onUpdateTitle: jest.fn().mockReturnValueOnce(firstSavePromise),
+      onUpdateSchedule: jest.fn(),
+    };
+
+    const view = await render(<ReminderDetailSheet {...props} reminder={firstReminder} />);
+    await fireEvent.press(view.getByLabelText('タイトルを編集'));
+    await act(async () => {
+      fireEvent(view.getByLabelText('リマインダーのタイトル'), 'endEditing', {
+        nativeEvent: { text: '銀行へ行く（変更）' },
+      });
+    });
+
+    expect(props.onUpdateTitle).toHaveBeenCalledTimes(1);
+
+    await view.rerender(<ReminderDetailSheet {...props} reminder={nextReminder} />);
+
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await act(async () => {
+        rejectFirstSave(new Error('SQLITE_BUSY'));
+        await firstSavePromise.catch(() => {});
+      });
+    } finally {
+      warnSpy.mockRestore();
+    }
+
+    expect(view.queryByText('タイトルを保存できませんでした')).toBeNull();
+    expect(view.getByText(nextReminder.title)).toBeOnTheScreen();
+  });
+
+  it('disables the delete button while title saving is in progress', async () => {
+    const reminder = makeReminder({ id: 'reminder-1', title: '銀行へ行く' });
+    let resolveSave!: (updated: Reminder) => void;
+    const savePromise = new Promise<Reminder>((resolve) => {
+      resolveSave = resolve;
+    });
+    const onUpdateTitle = jest.fn().mockReturnValueOnce(savePromise);
+    const onDelete = jest.fn();
+
+    const view = await render(
+      <ReminderDetailSheet
+        reminder={reminder}
+        onClose={jest.fn()}
+        onDelete={onDelete}
+        onUpdateTitle={onUpdateTitle}
+        onUpdateSchedule={jest.fn()}
+      />,
+    );
+
+    await fireEvent.press(view.getByLabelText('タイトルを編集'));
+    await act(async () => {
+      fireEvent(view.getByLabelText('リマインダーのタイトル'), 'endEditing', {
+        nativeEvent: { text: '郵便局へ行く' },
+      });
+    });
+
+    const deleteButton = view.getByLabelText('このシャボン玉を削除する');
+    expect(deleteButton).toBeDisabled();
+    await fireEvent.press(deleteButton);
+    expect(mockDismissDetail).not.toHaveBeenCalled();
+    expect(onDelete).not.toHaveBeenCalled();
+
+    const updatedReminder = { ...reminder, title: '郵便局へ行く' };
+    await act(async () => {
+      resolveSave(updatedReminder);
+      await savePromise;
+    });
+
+    expect(view.getByLabelText('このシャボン玉を削除する')).not.toBeDisabled();
+  });
+
+  it('normalizes newlines in title input the same way as ReminderInputSheet', async () => {
+    const reminder = makeReminder({ id: 'reminder-1', title: '銀行へ行く' });
+    const updatedReminder = { ...reminder, title: '牛乳を 買う' };
+    const onUpdateTitle = jest.fn().mockResolvedValueOnce(updatedReminder);
+
+    const view = await render(
+      <ReminderDetailSheet
+        reminder={reminder}
+        onClose={jest.fn()}
+        onDelete={jest.fn()}
+        onUpdateTitle={onUpdateTitle}
+        onUpdateSchedule={jest.fn()}
+      />,
+    );
+
+    await fireEvent.press(view.getByLabelText('タイトルを編集'));
+    await act(async () => {
+      fireEvent(view.getByLabelText('リマインダーのタイトル'), 'endEditing', {
+        nativeEvent: { text: '  牛乳を\n買う\n  ' },
+      });
+    });
+
+    expect(onUpdateTitle).toHaveBeenCalledTimes(1);
+    expect(onUpdateTitle).toHaveBeenCalledWith(reminder, '牛乳を 買う');
+  });
+});
