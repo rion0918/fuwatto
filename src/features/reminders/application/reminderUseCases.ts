@@ -99,16 +99,17 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
       options?: CreateReminderOptions,
     ): Promise<CreateReminderResult> {
       const title = normalizeReminderTitle(input.title);
+      const requestedAt = options?.now ?? new Date();
       validateReminderScheduleInput({
         ...input,
         previousNotifyTime: '00:00',
-        now: options?.now,
+        now: requestedAt,
       });
-      const accessState = await proAccess.getState();
 
       return enqueueNotificationSync(async () => {
+        const accessState = await proAccess.getState();
         if (accessState === 'free') {
-          const activeReminders = await reminders.listActive(options?.now);
+          const activeReminders = await reminders.listActive(requestedAt);
           if (activeReminders.length >= FREE_ACTIVE_REMINDER_LIMIT) {
             throw new ActiveReminderLimitReachedError();
           }
@@ -122,7 +123,7 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
           allDay: requestedAllDay,
           allDayNotifyTime: currentSettings.allDayNotifyTime ?? '09:00',
           previousNotifyTime: currentSettings.previousNotifyTime,
-          now: options?.now,
+          now: requestedAt,
         });
         const reminder = await reminders.insert({
           title,
@@ -508,7 +509,15 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
         ).filter((candidate): candidate is Reminder => candidate !== null);
         if (remindersToDelete.length === 0) return [];
 
-        await Promise.all(remindersToDelete.map((reminder) => notifications.cancel(reminder)));
+        const cancelResults = await Promise.allSettled(
+          remindersToDelete.map((reminder) => notifications.cancel(reminder)),
+        );
+        const failedCancellation = cancelResults.find(
+          (result): result is PromiseRejectedResult => result.status === 'rejected',
+        );
+        if (failedCancellation) {
+          throw failedCancellation.reason;
+        }
         const deletedIds = remindersToDelete.map((reminder) => reminder.id);
         await reminders.deleteMany(deletedIds);
         await widget.sync();

@@ -2365,8 +2365,15 @@ test('concurrent migrateLegacyNotificationChannels and retryPendingNotifications
   assert.deepEqual(retryResult, { scheduled: 1, remaining: 0 });
   assert.equal(current.targetNotificationId, 'new-target');
   assert.equal(current.previousNotificationId, 'new-previous');
+  const migrationDoneIndex = events.indexOf('notification-channel-version:2');
+  const retryScheduleIndex = events.indexOf('schedule-previous');
   assert.ok(
-    events.indexOf('notification-channel-version:2') < events.indexOf('schedule-previous'),
+    migrationDoneIndex >= 0,
+    `Expected migration version update event, got: ${events.join(', ')}`,
+  );
+  assert.ok(retryScheduleIndex >= 0, `Expected retry schedule event, got: ${events.join(', ')}`);
+  assert.ok(
+    migrationDoneIndex < retryScheduleIndex,
     `Expected migration to complete before retry, got: ${events.join(', ')}`,
   );
 });
@@ -2479,4 +2486,166 @@ test('retryPendingNotifications waits for in-flight create and updatePreviousNot
   assert.equal(schedulePreviousCalls, 1);
   assert.deepEqual(retryDuringUpdateResult, { scheduled: 0, remaining: 0 });
   assert.equal(current.previousNotificationId, 'updated-previous');
+});
+
+test('create captures requestedAt before waiting in the queue across local midnight', async (t) => {
+  const dependencies = makeDependencies([]);
+  const initialTime = new Date(2030, 0, 1, 23, 59, 0);
+  t.mock.timers.enable({ apis: ['Date'], now: initialTime });
+
+  try {
+    const blockingReminder: Reminder = {
+      ...reminder,
+      id: 'blocking',
+      targetAt: new Date(2030, 0, 3, 8).toISOString(),
+      targetNotifyAt: new Date(2030, 0, 3, 8).toISOString(),
+      previousNotifyAt: new Date(2030, 0, 2, 20).toISOString(),
+      expiresAt: new Date(2030, 0, 3, 8).toISOString(),
+      previousNotificationId: 'existing-previous',
+      targetNotificationId: null,
+    };
+    const listActiveNowTimestamps: string[] = [];
+    let listCallCount = 0;
+    const retryStarted = createDeferred();
+    const retryGate = createDeferred();
+
+    dependencies.reminders.listActive = async (nowArg) => {
+      listCallCount += 1;
+      listActiveNowTimestamps.push(nowArg?.toISOString() ?? 'undefined');
+      return listCallCount === 1 ? [{ ...blockingReminder }] : [];
+    };
+    dependencies.notifications.scheduleTarget = async () => {
+      retryStarted.resolve();
+      await retryGate.promise;
+      return { status: 'scheduled', notificationId: 'blocking-target' };
+    };
+
+    const useCases = createReminderUseCases(dependencies);
+    const retry = useCases.retryPendingNotifications(initialTime);
+    await retryStarted.promise;
+
+    const creation = useCases.create({
+      title: 'Late task',
+      dateOffset: 0,
+      targetTime: '23:59',
+    });
+
+    t.mock.timers.tick(2 * 60 * 1000);
+    retryGate.resolve();
+
+    const [, created] = await Promise.all([retry, creation]);
+
+    assert.equal(created.reminder.targetAt, initialTime.toISOString());
+    assert.equal(listActiveNowTimestamps[1], initialTime.toISOString());
+  } finally {
+    t.mock.timers.reset();
+  }
+});
+
+test('create evaluates proAccess state inside the queued task', async () => {
+  const events: string[] = [];
+  const dependencies = makeDependencies(events);
+  const now = new Date('2026-07-12T09:00:00+09:00');
+  let accessState: 'free' | 'pro' = 'pro';
+  const blockingReminder: Reminder = {
+    ...reminder,
+    id: 'blocking',
+    targetAt: new Date(2030, 0, 3, 8).toISOString(),
+    targetNotifyAt: new Date(2030, 0, 3, 8).toISOString(),
+    previousNotifyAt: new Date(2030, 0, 2, 20).toISOString(),
+    expiresAt: new Date(2030, 0, 3, 8).toISOString(),
+    previousNotificationId: 'existing-previous',
+    targetNotificationId: null,
+  };
+  let listCallCount = 0;
+  const retryStarted = createDeferred();
+  const retryGate = createDeferred();
+
+  dependencies.proAccess.getState = async () => accessState;
+  dependencies.reminders.listActive = async () => {
+    listCallCount += 1;
+    return listCallCount === 1
+      ? [{ ...blockingReminder }]
+      : makeActiveReminders(FREE_ACTIVE_REMINDER_LIMIT);
+  };
+  dependencies.notifications.scheduleTarget = async () => {
+    retryStarted.resolve();
+    await retryGate.promise;
+    return { status: 'scheduled', notificationId: 'blocking-target' };
+  };
+
+  const useCases = createReminderUseCases(dependencies);
+  const retry = useCases.retryPendingNotifications(now);
+  await retryStarted.promise;
+
+  const creation = useCases.create(
+    { title: 'Seventh reminder', dateOffset: 2, targetTime: '08:00' },
+    { now },
+  );
+  const creationRejection = assert.rejects(creation, ActiveReminderLimitReachedError);
+
+  accessState = 'free';
+  retryGate.resolve();
+
+  await Promise.all([retry, creationRejection]);
+  assert.equal(events.includes('insert'), false);
+  assert.equal(events.includes('schedule'), false);
+  assert.equal(events.includes('widget'), false);
+});
+
+test('deleteMany waits for all started cancellations to settle before rejecting and releasing the queue', async () => {
+  const events: string[] = [];
+  const dependencies = makeDependencies(events);
+  const reminderA: Reminder = { ...reminder, id: 'reminder-a', targetNotificationId: 'target-a' };
+  const reminderB: Reminder = { ...reminder, id: 'reminder-b', targetNotificationId: 'target-b' };
+  let cancelBCount = 0;
+  const cancelBStarted = createDeferred();
+  const cancelBGate = createDeferred();
+
+  dependencies.reminders.getById = async (id) =>
+    id === reminderA.id ? reminderA : id === reminderB.id ? reminderB : null;
+  dependencies.notifications.cancel = async (candidate) => {
+    events.push(`cancel-start:${candidate.id}`);
+    if (candidate.id === reminderA.id) {
+      throw new Error('cancel A failed');
+    }
+    if (candidate.id === reminderB.id) {
+      cancelBCount += 1;
+      if (cancelBCount === 1) {
+        cancelBStarted.resolve();
+        await cancelBGate.promise;
+        events.push(`cancel-end:${candidate.id}`);
+      } else {
+        events.push(`follow-up-cancel:${candidate.id}`);
+      }
+    }
+  };
+  dependencies.reminders.deleteMany = async () => {
+    events.push('delete-many');
+  };
+
+  const useCases = createReminderUseCases(dependencies);
+  let bulkDeleteSettled = false;
+  const bulkDelete = useCases.deleteMany([reminderA.id, reminderB.id]).finally(() => {
+    bulkDeleteSettled = true;
+  });
+  const bulkDeleteRejection = assert.rejects(bulkDelete, /cancel A failed/);
+  const followUpDelete = useCases.delete(reminderB.id);
+
+  await cancelBStarted.promise;
+  await Promise.resolve();
+  await Promise.resolve();
+
+  assert.equal(bulkDeleteSettled, false);
+  assert.equal(events.includes('follow-up-cancel:reminder-b'), false);
+  assert.equal(events.includes('delete-many'), false);
+
+  cancelBGate.resolve();
+  await Promise.all([bulkDeleteRejection, followUpDelete]);
+
+  assert.equal(events.includes('delete-many'), false);
+  const firstCancelEnd = events.indexOf('cancel-end:reminder-b');
+  const followUpCancel = events.indexOf('follow-up-cancel:reminder-b');
+  assert.ok(firstCancelEnd >= 0);
+  assert.ok(followUpCancel > firstCancelEnd);
 });
