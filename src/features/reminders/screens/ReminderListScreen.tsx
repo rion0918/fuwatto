@@ -22,7 +22,7 @@ import { ReminderDetailSheet } from '../components/ReminderDetailSheet';
 import { ReminderSelectionBar } from '../components/ReminderSelectionBar';
 import { useRemindersQuery as useReminders } from '../presentation/useRemindersQuery';
 import { isReminderExpired, type Reminder } from '../domain/reminder';
-import { filterReminders, type SearchFilter } from '../domain/reminderFilter';
+import { filterReminders, resolveReminderListFilter } from '../domain/reminderFilter';
 import { formatReminderDateTime } from '../utils/reminderDateFormat';
 import { getMsUntilNextDay, getReminderDueColor } from '../utils/reminderDueColor';
 import { triggerReminderSelectionHaptic } from '../utils/reminderSelectionFeedback';
@@ -45,7 +45,7 @@ function handleBack(router: ReturnType<typeof useRouter>) {
 
 export function ReminderListScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ query?: string; filter?: string }>();
+  const params = useLocalSearchParams<{ filter?: string }>();
   const analytics = useAppServices().analytics;
   const purchases = useAppServices().purchases;
   const { settings, refresh: refreshSettings } = useAppSettings();
@@ -66,17 +66,13 @@ export function ReminderListScreen() {
   const [colorReferenceDate, setColorReferenceDate] = useState(() => new Date());
   const longPressTriggeredIdRef = useRef<string | null>(null);
   const selectedReminder = reminders.find((reminder) => reminder.id === selectedReminderId) ?? null;
-  const listQuery = typeof params.query === 'string' ? params.query : '';
-  const listFilter: SearchFilter =
-    params.filter === 'today' ||
-    params.filter === 'tomorrow' ||
-    params.filter === 'week' ||
-    params.filter === 'past'
-      ? params.filter
-      : 'all';
+  const selectedReminderRef = useRef<Reminder | null>(null);
+  const isSelectionModeRef = useRef(false);
+  const isDeletingRemindersRef = useRef(false);
+  const listFilter = resolveReminderListFilter(params.filter);
   const displayedReminders = useMemo(
-    () => filterReminders(reminders, listQuery, listFilter),
-    [listFilter, listQuery, reminders],
+    () => filterReminders(reminders, listFilter),
+    [listFilter, reminders],
   );
   const selectedCount = selectedReminderIds.size;
   const isPastView = listFilter === 'past';
@@ -123,6 +119,7 @@ export function ReminderListScreen() {
   }, []);
 
   const enterSelectionMode = useCallback((id: string) => {
+    setSelectedReminderId(null);
     setIsSelectionMode(true);
     setSelectedReminderIds(startReminderSelection(id));
     void triggerReminderSelectionHaptic();
@@ -152,13 +149,29 @@ export function ReminderListScreen() {
     );
   }, [displayedReminders]);
 
+  useEffect(() => {
+    selectedReminderRef.current = selectedReminder;
+  }, [selectedReminder]);
+
+  useEffect(() => {
+    isSelectionModeRef.current = isSelectionMode;
+  }, [isSelectionMode]);
+
+  useEffect(() => {
+    isDeletingRemindersRef.current = isDeletingReminders;
+  }, [isDeletingReminders]);
+
   useFocusEffect(
     useCallback(() => {
       if (Platform.OS !== 'android') return undefined;
 
       const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-        if (isDeletingReminders) return true;
-        if (isSelectionMode) {
+        if (isDeletingRemindersRef.current) return true;
+        if (selectedReminderRef.current) {
+          setSelectedReminderId(null);
+          return true;
+        }
+        if (isSelectionModeRef.current) {
           cancelSelection();
           return true;
         }
@@ -166,7 +179,7 @@ export function ReminderListScreen() {
       });
 
       return () => subscription.remove();
-    }, [cancelSelection, isDeletingReminders, isSelectionMode]),
+    }, [cancelSelection]),
   );
 
   const handleDeleteReminder = useCallback(
@@ -335,11 +348,7 @@ export function ReminderListScreen() {
       >
         <View className="min-w-0 flex-1">
           <Text numberOfLines={1} className="text-[13px] font-semibold text-app-ink-secondary">
-            {isPastView
-              ? '時刻を過ぎた予定'
-              : listQuery || listFilter !== 'all'
-                ? '検索条件に一致する泡'
-                : '表示中の泡'}
+            {isPastView ? '時刻を過ぎた予定' : '表示中の泡'}
           </Text>
           <Text
             className="mt-[4px] text-[22px] font-bold leading-[29px] text-app-ink"

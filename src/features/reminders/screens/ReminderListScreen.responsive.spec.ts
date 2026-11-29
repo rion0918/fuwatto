@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { assertSourceIncludes, readSource } from '../../../test-utils/sourceAssertions';
+import {
+  assertSourceContract,
+  assertSourceIncludes,
+  readSource,
+} from '../../../test-utils/sourceAssertions';
 import {
   executeReminderBulkDelete,
   retainVisibleReminderSelection,
@@ -98,4 +102,23 @@ test('reminder list forwards settings and schedule paywall handler to the detail
     /void refreshSettings\(\);/,
     /<ReminderDetailSheet[\s\S]*previousNotifyTime=\{settings\?\.previousNotifyTime\}[\s\S]*allDayNotifyTime=\{settings\?\.allDayNotifyTime\}[\s\S]*timePresets=\{timePresets\}[\s\S]*onOpenProPaywall=\{handleOpenScheduleProPaywall\}/,
   ]);
+});
+
+test('reminder list closes the detail sheet on Android hardware back and omits unused search filters', () => {
+  assertSourceContract(source, {
+    includes: [
+      /const selectedReminderRef = useRef<Reminder \| null>\(null\);/,
+      /selectedReminderRef\.current = selectedReminder;/,
+      /if \(selectedReminderRef\.current\) \{\s*setSelectedReminderId\(null\);\s*return true;\s*\}/,
+      /return \(\) => subscription\.remove\(\);/,
+    ],
+    excludes: [
+      /params\.query/,
+      /listQuery/,
+      /params\.filter === 'today'/,
+      /params\.filter === 'tomorrow'/,
+      /params\.filter === 'week'/,
+      /検索条件に一致する泡/,
+    ],
+  });
 });
