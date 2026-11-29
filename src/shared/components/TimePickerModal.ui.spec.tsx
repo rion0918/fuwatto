@@ -22,7 +22,7 @@ describe('TimePickerModal', () => {
     });
   });
 
-  it('commits the chosen draft time on iOS without resetting the picker value mid-scroll', async () => {
+  it('keeps draft time across parent rerenders on iOS and commits on confirm', async () => {
     Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
     const onConfirm = jest.fn();
     const onClose = jest.fn();
@@ -32,15 +32,44 @@ describe('TimePickerModal', () => {
     );
 
     const picker = view.getByTestId('date-time-picker');
-    const initialValueTime = (picker.props.value as Date).getTime();
-
     await fireEvent(picker, 'change', { type: 'set' }, new Date(2030, 4, 12, 9, 15));
-    expect((view.getByTestId('date-time-picker').props.value as Date).getTime()).toBe(
-      initialValueTime,
+
+    const updatedValue = view.getByTestId('date-time-picker').props.value as Date;
+    expect(updatedValue.getHours()).toBe(9);
+    expect(updatedValue.getMinutes()).toBe(15);
+
+    await view.rerender(
+      <TimePickerModal visible value="18:00" onConfirm={onConfirm} onClose={onClose} />,
     );
+
+    const rerenderedValue = view.getByTestId('date-time-picker').props.value as Date;
+    expect(rerenderedValue.getHours()).toBe(9);
+    expect(rerenderedValue.getMinutes()).toBe(15);
 
     await fireEvent.press(view.getByText('この時刻にする'));
     expect(onConfirm).toHaveBeenCalledWith('09:15');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes without confirming when tapping the backdrop on iOS', async () => {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
+    const onConfirm = jest.fn();
+    const onClose = jest.fn();
+
+    const view = await render(
+      <TimePickerModal visible value="18:00" onConfirm={onConfirm} onClose={onClose} />,
+    );
+
+    await fireEvent(
+      view.getByTestId('date-time-picker'),
+      'change',
+      { type: 'set' },
+      new Date(2030, 4, 12, 10, 45),
+    );
+    const closeTargets = view.getAllByLabelText('時刻選択を閉じる');
+    await fireEvent.press(closeTargets[0]);
+
+    expect(onConfirm).not.toHaveBeenCalled();
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

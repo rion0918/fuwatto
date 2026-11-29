@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import type { DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { Ionicons } from '@expo/vector-icons';
@@ -44,16 +44,27 @@ export function TimePickerModal({
   }, [value, visible]);
 
   const pickerValue = useMemo(() => {
+    const date = new Date();
     if (!visible) {
-      return new Date();
+      return date;
     }
 
-    const [hoursText, minutesText] = value.split(':');
-    const date = new Date();
+    const parts = draftTime.split(':');
+    const hours = parts.length === 2 ? Number(parts[0]) : Number.NaN;
+    const minutes = parts.length === 2 ? Number(parts[1]) : Number.NaN;
 
-    date.setHours(Number(hoursText), Number(minutesText), 0, 0);
+    if (
+      Number.isInteger(hours) &&
+      Number.isInteger(minutes) &&
+      hours >= 0 &&
+      hours <= 23 &&
+      minutes >= 0 &&
+      minutes <= 59
+    ) {
+      date.setHours(hours, minutes, 0, 0);
+    }
     return date;
-  }, [value, visible]);
+  }, [draftTime, visible]);
 
   const handleChange = useCallback(
     (event: DateTimePickerEvent, selectedTime?: Date) => {
@@ -121,35 +132,43 @@ export function TimePickerModal({
           },
         ]}
       >
-        <View style={styles.pickerPanel}>
-          <View style={styles.pickerHeader}>
-            <Text style={styles.title}>{title}</Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="時刻選択を閉じる"
-              hitSlop={8}
-              onPress={onClose}
-              style={styles.closeButton}
-            >
-              <Ionicons name="close" size={20} color={palette.ink} />
-            </Pressable>
-          </View>
-          <DateTimePicker
-            value={pickerValue}
-            mode="time"
-            display={timePickerDisplay}
-            is24Hour
-            locale="ja-JP"
-            themeVariant="light"
-            onChange={handleChange}
-          />
-          <Text style={styles.hint}>{hint}</Text>
-          <PrimaryButton
-            label="この時刻にする"
-            icon="time-outline"
-            onPress={handleConfirm}
-            style={styles.pickerButton}
-          />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="時刻選択を閉じる"
+          onPress={onClose}
+          style={styles.backdrop}
+        />
+        <View accessibilityViewIsModal style={styles.pickerPanel}>
+          <ScrollView bounces={false} showsVerticalScrollIndicator={false}>
+            <View style={styles.pickerHeader}>
+              <Text style={styles.title}>{title}</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="時刻選択を閉じる"
+                hitSlop={8}
+                onPress={onClose}
+                style={styles.closeButton}
+              >
+                <Ionicons name="close" size={20} color={palette.ink} />
+              </Pressable>
+            </View>
+            <DateTimePicker
+              value={pickerValue}
+              mode="time"
+              display={timePickerDisplay}
+              is24Hour
+              locale="ja-JP"
+              themeVariant="light"
+              onChange={handleChange}
+            />
+            <Text style={styles.hint}>{hint}</Text>
+            <PrimaryButton
+              label="この時刻にする"
+              icon="time-outline"
+              onPress={handleConfirm}
+              style={styles.pickerButton}
+            />
+          </ScrollView>
         </View>
       </View>
     </Modal>
@@ -162,6 +181,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(38,49,81,0.22)',
+  },
+  backdrop: {
+    ...StyleSheet.absoluteFillObject,
   },
   pickerPanel: {
     width: '100%',

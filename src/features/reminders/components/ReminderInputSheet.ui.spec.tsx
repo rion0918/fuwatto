@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react-native';
+import { Platform } from 'react-native';
 
 import { useReminderUiStore } from '../stores/reminderUiStore';
 import { ReminderInputSheet } from './ReminderInputSheet';
@@ -282,5 +283,59 @@ describe('ReminderInputSheet custom time selection', () => {
     await fireEvent.press(view.getByRole('button', { name: '追加' }));
 
     expect(onSave).toHaveBeenCalledWith('深夜タスク', '2030-05-13');
+  });
+
+  it('uses selectedTargetDate as initial iOS date picker value and discards draft on cancel or backdrop tap', async () => {
+    const originalPlatformOs = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
+
+    try {
+      await act(async () => {
+        useReminderUiStore.getState().openQuickAdd('18:00', { dateOffset: 1 });
+      });
+
+      const view = await render(
+        <ReminderInputSheet defaultTargetTime="18:00" defaultDateOffset={1} />,
+      );
+
+      await fireEvent.press(view.getByText('日付'));
+
+      const picker = view.getByTestId('date-time-picker');
+      const initialValue = picker.props.value as Date;
+      expect(initialValue.getFullYear()).toBe(2030);
+      expect(initialValue.getMonth()).toBe(4);
+      expect(initialValue.getDate()).toBe(13);
+
+      await fireEvent(picker, 'change', { type: 'set' }, new Date(2030, 4, 20, 12, 0));
+      await fireEvent.press(view.getByLabelText('日付選択を閉じる'));
+
+      expect(useReminderUiStore.getState().customTargetDate).toBeNull();
+
+      await fireEvent.press(view.getByText('日付'));
+      await fireEvent(
+        view.getByTestId('date-time-picker'),
+        'change',
+        { type: 'set' },
+        new Date(2030, 4, 21, 12, 0),
+      );
+      await fireEvent.press(
+        view.getByTestId('date-picker-backdrop', { includeHiddenElements: true }),
+      );
+
+      expect(useReminderUiStore.getState().customTargetDate).toBeNull();
+
+      await fireEvent.press(view.getByText('日付'));
+      await fireEvent(
+        view.getByTestId('date-time-picker'),
+        'change',
+        { type: 'set' },
+        new Date(2030, 4, 22, 12, 0),
+      );
+      await fireEvent.press(view.getByText('この日付にする'));
+
+      expect(useReminderUiStore.getState().customTargetDate).toBe('2030-05-22');
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOs });
+    }
   });
 });

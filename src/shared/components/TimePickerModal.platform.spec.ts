@@ -7,7 +7,7 @@ const source = readSource(import.meta.url, './TimePickerModal.tsx');
 
 test('time picker uses platform native display styles', () => {
   assertSourceIncludes(source, [
-    /import \{ Modal, Platform, Pressable, StyleSheet, Text, View \}/,
+    /import \{ Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View \}/,
     /const timePickerDisplay = Platform\.select/,
     /ios: 'spinner'/,
     /android: 'default'/,
@@ -25,12 +25,12 @@ test('time picker commits once from its local draft', () => {
   ]);
 });
 
-test('time picker anchors pickerValue to value and visible so native wheel scrolling is not overwritten', () => {
+test('time picker derives pickerValue from draftTime and visible on iOS so parent rerenders do not rewind wheel position', () => {
   const pickerValueBlock = source.slice(
     source.indexOf('const pickerValue = useMemo'),
     source.indexOf('const handleChange = useCallback'),
   );
 
-  assertSourceIncludes(pickerValueBlock, [/\[value, visible\]/]);
-  assert.equal(pickerValueBlock.includes('draftTime'), false);
+  assertSourceIncludes(pickerValueBlock, [/\[draftTime, visible\]/]);
+  assert.equal(pickerValueBlock.includes('draftTime'), true);
 });
