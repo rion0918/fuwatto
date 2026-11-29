@@ -9,6 +9,7 @@ import {
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -234,14 +235,6 @@ export function ReminderInputSheet({
     };
   }, [isOpen, referenceDate, refreshReferenceDate]);
 
-  const datePickerValue = useMemo(() => {
-    if (!customTargetDate) {
-      return minCustomDate;
-    }
-
-    return new Date(`${customTargetDate}T12:00:00`);
-  }, [customTargetDate, minCustomDate]);
-
   const selectedTargetDate = useMemo(() => {
     if (customTargetDate) {
       return new Date(`${customTargetDate}T00:00:00`);
@@ -249,6 +242,34 @@ export function ReminderInputSheet({
 
     return addDays(referenceDate, dateOffset);
   }, [customTargetDate, dateOffset, referenceDate]);
+
+  const datePickerInitialValue = useMemo(() => {
+    const candidate = new Date(`${format(selectedTargetDate, 'yyyy-MM-dd')}T12:00:00`);
+    return candidate < minCustomDate ? minCustomDate : candidate;
+  }, [minCustomDate, selectedTargetDate]);
+
+  const [draftDate, setDraftDate] = useState<Date | null>(null);
+  const wasDatePickerOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (isDatePickerOpen && !wasDatePickerOpenRef.current) {
+      setDraftDate(datePickerInitialValue);
+    } else if (!isDatePickerOpen && wasDatePickerOpenRef.current) {
+      setDraftDate(null);
+    }
+    wasDatePickerOpenRef.current = isDatePickerOpen;
+  }, [datePickerInitialValue, isDatePickerOpen]);
+
+  useEffect(() => {
+    if (!isDatePickerOpen) {
+      return;
+    }
+
+    setDraftDate((current) => (current && current < minCustomDate ? minCustomDate : current));
+  }, [isDatePickerOpen, minCustomDate]);
+
+  const datePickerValue =
+    Platform.OS === 'ios' ? (draftDate ?? datePickerInitialValue) : datePickerInitialValue;
 
   const currentUiDateRef = useRef('');
   const currentUiTimeRef = useRef(time);
@@ -903,6 +924,20 @@ export function ReminderInputSheet({
     void commitSave(draftTitleRef.current);
   }, [commitSave, isSaving]);
 
+  const applySelectedDate = useCallback(
+    (selectedDate: Date) => {
+      const nextDate = selectedDate < minCustomDate ? minCustomDate : selectedDate;
+      const nextTime = getNextAvailableTimeForToday(nextDate, presets);
+
+      if (!timeTouched && nextTime && buildTargetDateTime(nextDate, time).getTime() <= Date.now()) {
+        setAutomaticTargetTime(nextTime);
+      }
+
+      setCustomTargetDate(format(nextDate, 'yyyy-MM-dd'));
+    },
+    [minCustomDate, presets, setAutomaticTargetTime, setCustomTargetDate, time, timeTouched],
+  );
+
   const handleDatePickerChange = useCallback(
     (event: DateTimePickerEvent, selectedDate?: Date) => {
       if (event.type === 'dismissed') {
@@ -915,28 +950,22 @@ export function ReminderInputSheet({
       }
 
       const nextDate = selectedDate < minCustomDate ? minCustomDate : selectedDate;
-      const nextTime = getNextAvailableTimeForToday(nextDate, presets);
-
-      if (!timeTouched && nextTime && buildTargetDateTime(nextDate, time).getTime() <= Date.now()) {
-        setAutomaticTargetTime(nextTime);
-      }
-
-      setCustomTargetDate(format(nextDate, 'yyyy-MM-dd'));
 
       if (Platform.OS === 'android') {
+        applySelectedDate(nextDate);
         closeDatePicker();
+        return;
       }
+
+      setDraftDate(nextDate);
     },
-    [
-      closeDatePicker,
-      minCustomDate,
-      presets,
-      setCustomTargetDate,
-      setAutomaticTargetTime,
-      time,
-      timeTouched,
-    ],
+    [applySelectedDate, closeDatePicker, minCustomDate],
   );
+
+  const handleConfirmDatePicker = useCallback(() => {
+    applySelectedDate(draftDate ?? datePickerInitialValue);
+    closeDatePicker();
+  }, [applySelectedDate, closeDatePicker, datePickerInitialValue, draftDate]);
 
   const handleDateOffsetChange = useCallback(
     (nextDateOffset: typeof dateOffset) => {
@@ -1155,35 +1184,44 @@ export function ReminderInputSheet({
               },
             ]}
           >
-            <View style={styles.pickerPanel}>
-              <View style={styles.pickerHeader}>
-                <Text style={styles.calendarTitle}>日付を選択</Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="日付選択を閉じる"
-                  hitSlop={6}
-                  onPress={closeDatePicker}
-                  style={styles.pickerCloseButton}
-                >
-                  <Ionicons name="close" size={20} color={palette.ink} />
-                </Pressable>
-              </View>
-              <DateTimePicker
-                value={datePickerValue}
-                mode="date"
-                display={datePickerDisplay}
-                minimumDate={minCustomDate}
-                locale="ja-JP"
-                themeVariant="light"
-                onChange={handleDatePickerChange}
-              />
-              <Text style={styles.calendarHint}>今日以降の日付を選べます</Text>
-              <PrimaryButton
-                label="この日付にする"
-                icon="calendar-outline"
-                onPress={closeDatePicker}
-                style={styles.pickerButton}
-              />
+            <Pressable
+              testID="date-picker-backdrop"
+              accessibilityRole="button"
+              accessibilityLabel="日付選択の背景を閉じる"
+              onPress={closeDatePicker}
+              style={styles.backdrop}
+            />
+            <View accessibilityViewIsModal style={styles.pickerPanel}>
+              <ScrollView bounces={false} showsVerticalScrollIndicator={false}>
+                <View style={styles.pickerHeader}>
+                  <Text style={styles.calendarTitle}>日付を選択</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="日付選択を閉じる"
+                    hitSlop={6}
+                    onPress={closeDatePicker}
+                    style={styles.pickerCloseButton}
+                  >
+                    <Ionicons name="close" size={20} color={palette.ink} />
+                  </Pressable>
+                </View>
+                <DateTimePicker
+                  value={datePickerValue}
+                  mode="date"
+                  display={datePickerDisplay}
+                  minimumDate={minCustomDate}
+                  locale="ja-JP"
+                  themeVariant="light"
+                  onChange={handleDatePickerChange}
+                />
+                <Text style={styles.calendarHint}>今日以降の日付を選べます</Text>
+                <PrimaryButton
+                  label="この日付にする"
+                  icon="calendar-outline"
+                  onPress={handleConfirmDatePicker}
+                  style={styles.pickerButton}
+                />
+              </ScrollView>
             </View>
           </View>
         </Modal>
@@ -1337,6 +1375,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(38,49,81,0.22)',
+  },
+  backdrop: {
+    ...StyleSheet.absoluteFillObject,
   },
   pickerPanel: {
     width: '100%',
