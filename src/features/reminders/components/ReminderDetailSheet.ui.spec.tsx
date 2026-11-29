@@ -431,16 +431,29 @@ describe('ReminderDetailSheet title editing', () => {
     await fireEvent.press(view.getByLabelText('タイトルを編集'));
 
     const titleInput = view.getByLabelText('リマインダーのタイトル');
+    const staleOnEndEditing = titleInput.props.onEndEditing as (event: {
+      nativeEvent: { text: string };
+    }) => void;
 
     await view.rerender(<ReminderDetailSheet {...props} reminder={nextReminder} />);
     expect(view.queryByLabelText('リマインダーのタイトル')).toBeNull();
     expect(view.getByText(nextReminder.title)).toBeOnTheScreen();
 
     await act(async () => {
-      fireEvent(titleInput, 'endEditing', { nativeEvent: { text: '変更後のタイトル' } });
+      staleOnEndEditing({ nativeEvent: { text: '変更後のタイトル' } });
     });
 
     expect(props.onUpdateTitle).not.toHaveBeenCalled();
+
+    await fireEvent.press(view.getByLabelText('タイトルを編集'));
+    expect(view.getByLabelText('リマインダーのタイトル')).toBeOnTheScreen();
+
+    await act(async () => {
+      staleOnEndEditing({ nativeEvent: { text: '旧予定の遅延テキスト' } });
+    });
+
+    expect(props.onUpdateTitle).not.toHaveBeenCalled();
+    expect(view.getByLabelText('リマインダーのタイトル')).toBeOnTheScreen();
   });
 
   it('does not apply stale async title save error or completion to the next reminder', async () => {

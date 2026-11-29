@@ -201,6 +201,10 @@ export function ReminderDetailSheet({
   const scheduleEditSessionRef = useRef(0);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isTitleEditing, setIsTitleEditing] = useState(false);
+  const [activeTitleEditSession, setActiveTitleEditSession] = useState<{
+    session: number;
+    reminderId: string;
+  } | null>(null);
   const [isTitleSaving, setIsTitleSaving] = useState(false);
   const [titleNotice, setTitleNotice] = useState<string | null>(null);
   const [scheduleEditorReminderId, setScheduleEditorReminderId] = useState<string | null>(null);
@@ -230,6 +234,7 @@ export function ReminderDetailSheet({
     titleEditSessionRef.current += 1;
     shouldDiscardTitleEditRef.current = true;
     isTitleSaveRequestedRef.current = false;
+    setActiveTitleEditSession(null);
     setIsTitleEditing(false);
     setIsTitleSaving(false);
     draftTitleRef.current = reminder?.title ?? '';
@@ -355,11 +360,13 @@ export function ReminderDetailSheet({
       return;
     }
 
-    titleEditSessionRef.current += 1;
+    const editSession = titleEditSessionRef.current + 1;
+    titleEditSessionRef.current = editSession;
     shouldDiscardTitleEditRef.current = false;
     isTitleSaveRequestedRef.current = false;
     draftTitleRef.current = reminder.title;
     setTitleNotice(null);
+    setActiveTitleEditSession({ session: editSession, reminderId: reminder.id });
     setIsTitleEditing(true);
 
     requestAnimationFrame(() => {
@@ -367,24 +374,42 @@ export function ReminderDetailSheet({
     });
   }, [isOpeningProPaywall, isScheduleEditorOpen, isScheduleSaving, isTitleSaving, reminder]);
 
-  const handleTitleTextChange = useCallback((text: string) => {
-    draftTitleRef.current = text;
-  }, []);
-
-  const handleTitleEndEditing = useCallback(
+  const handleTitleTextChange = useCallback(
     (text: string) => {
-      const editSession = titleEditSessionRef.current;
-
       if (
         !reminder ||
-        shouldDiscardTitleEditRef.current ||
-        editSession !== titleEditSessionRef.current ||
-        isTitleSaveRequestedRef.current
+        !activeTitleEditSession ||
+        activeTitleEditSession.reminderId !== reminder.id ||
+        latestReminderIdRef.current !== activeTitleEditSession.reminderId ||
+        activeTitleEditSession.session !== titleEditSessionRef.current ||
+        shouldDiscardTitleEditRef.current
       ) {
         return;
       }
 
       draftTitleRef.current = text;
+    },
+    [activeTitleEditSession, reminder],
+  );
+
+  const handleTitleEndEditing = useCallback(
+    (text: string) => {
+      if (
+        !reminder ||
+        !activeTitleEditSession ||
+        activeTitleEditSession.reminderId !== reminder.id ||
+        latestReminderIdRef.current !== activeTitleEditSession.reminderId ||
+        activeTitleEditSession.session !== titleEditSessionRef.current ||
+        shouldDiscardTitleEditRef.current ||
+        isTitleSaveRequestedRef.current
+      ) {
+        return;
+      }
+
+      const editSession = activeTitleEditSession.session;
+
+      draftTitleRef.current = text;
+      setActiveTitleEditSession(null);
       setIsTitleEditing(false);
 
       const normalizedTitle = text.replace(/\n/g, ' ').trim();
@@ -431,7 +456,7 @@ export function ReminderDetailSheet({
           setIsTitleSaving(false);
         });
     },
-    [onUpdateTitle, reminder],
+    [activeTitleEditSession, onUpdateTitle, reminder],
   );
 
   const handleSchedulePress = useCallback(() => {
@@ -603,6 +628,7 @@ export function ReminderDetailSheet({
               <Text style={styles.kicker}>ふわっと思い出す予定</Text>
               {isTitleEditing ? (
                 <ImeSafeReminderTitleInput
+                  key={activeTitleEditSession?.session}
                   ref={titleInputRef}
                   accessibilityLabel="リマインダーのタイトル"
                   label="タイトル"
