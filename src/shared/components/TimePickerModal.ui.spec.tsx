@@ -66,8 +66,9 @@ describe('TimePickerModal', () => {
       { type: 'set' },
       new Date(2030, 4, 12, 10, 45),
     );
-    const closeTargets = view.getAllByLabelText('時刻選択を閉じる');
-    await fireEvent.press(closeTargets[0]);
+    await fireEvent.press(
+      view.getByTestId('time-picker-backdrop', { includeHiddenElements: true }),
+    );
 
     expect(onConfirm).not.toHaveBeenCalled();
     expect(onClose).toHaveBeenCalledTimes(1);

@@ -133,8 +133,9 @@ export function TimePickerModal({
         ]}
       >
         <Pressable
+          testID="time-picker-backdrop"
           accessibilityRole="button"
-          accessibilityLabel="時刻選択を閉じる"
+          accessibilityLabel="時刻選択の背景を閉じる"
           onPress={onClose}
           style={styles.backdrop}
         />

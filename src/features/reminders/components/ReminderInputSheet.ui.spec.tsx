@@ -338,4 +338,40 @@ describe('ReminderInputSheet custom time selection', () => {
       Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOs });
     }
   });
+
+  it('preserves valid iOS draftDate when referenceDate and minCustomDate advance across midnight', async () => {
+    const originalPlatformOs = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
+
+    try {
+      jest.setSystemTime(new Date(2030, 4, 12, 23, 59, 50));
+      await act(async () => {
+        useReminderUiStore.getState().openQuickAdd('18:00');
+      });
+
+      const view = await render(<ReminderInputSheet defaultTargetTime="18:00" />);
+
+      await fireEvent.press(view.getByText('日付'));
+      await fireEvent(
+        view.getByTestId('date-time-picker'),
+        'change',
+        { type: 'set' },
+        new Date(2030, 4, 20, 12, 0),
+      );
+
+      await act(async () => {
+        jest.advanceTimersByTime(15_000);
+      });
+
+      const pickerValue = view.getByTestId('date-time-picker').props.value as Date;
+      expect(pickerValue.getFullYear()).toBe(2030);
+      expect(pickerValue.getMonth()).toBe(4);
+      expect(pickerValue.getDate()).toBe(20);
+
+      await fireEvent.press(view.getByText('この日付にする'));
+      expect(useReminderUiStore.getState().customTargetDate).toBe('2030-05-20');
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOs });
+    }
+  });
 });

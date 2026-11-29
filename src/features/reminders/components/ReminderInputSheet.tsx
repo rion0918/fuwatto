@@ -249,12 +249,24 @@ export function ReminderInputSheet({
   }, [minCustomDate, selectedTargetDate]);
 
   const [draftDate, setDraftDate] = useState<Date | null>(null);
+  const wasDatePickerOpenRef = useRef(false);
 
   useEffect(() => {
-    if (isDatePickerOpen) {
+    if (isDatePickerOpen && !wasDatePickerOpenRef.current) {
       setDraftDate(datePickerInitialValue);
+    } else if (!isDatePickerOpen && wasDatePickerOpenRef.current) {
+      setDraftDate(null);
     }
+    wasDatePickerOpenRef.current = isDatePickerOpen;
   }, [datePickerInitialValue, isDatePickerOpen]);
+
+  useEffect(() => {
+    if (!isDatePickerOpen) {
+      return;
+    }
+
+    setDraftDate((current) => (current && current < minCustomDate ? minCustomDate : current));
+  }, [isDatePickerOpen, minCustomDate]);
 
   const datePickerValue =
     Platform.OS === 'ios' ? (draftDate ?? datePickerInitialValue) : datePickerInitialValue;
@@ -1175,7 +1187,7 @@ export function ReminderInputSheet({
             <Pressable
               testID="date-picker-backdrop"
               accessibilityRole="button"
-              accessibilityLabel="日付選択を閉じる"
+              accessibilityLabel="日付選択の背景を閉じる"
               onPress={closeDatePicker}
               style={styles.backdrop}
             />
