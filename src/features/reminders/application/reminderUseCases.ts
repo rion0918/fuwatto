@@ -34,6 +34,10 @@ type ScheduleUpdateOptions = {
   now?: Date;
 };
 
+type TitleUpdateOptions = {
+  now?: Date;
+};
+
 export type UpdateReminderScheduleInput = {
   targetDate: string;
   targetTime: string;
@@ -482,7 +486,7 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
       return deletedIds;
     },
 
-    async updateTitle(id: string, title: string) {
+    async updateTitle(id: string, title: string, options?: TitleUpdateOptions) {
       const normalizedTitle = normalizeReminderTitle(title);
       const reminder = await reminders.getById(id);
       if (!reminder) return null;
@@ -490,6 +494,7 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
       const updatedReminder = await reminders.updateTitle(id, normalizedTitle);
       if (!updatedReminder) return null;
 
+      const now = options?.now ?? new Date();
       const emptyNotificationIds = {
         previousNotificationId: null,
         targetNotificationId: null,
@@ -509,7 +514,14 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
       };
 
       try {
-        const notification = await notifications.schedule(updatedReminder, {});
+        if (isReminderExpired(updatedReminder, now)) {
+          await notifications.cancel(reminder);
+          return await clearNotificationIds();
+        }
+
+        const notification = await notifications.schedule(updatedReminder, {
+          permissionMode: 'check-only',
+        });
         const hasReplacement =
           notification.ids.previousNotificationId !== null ||
           notification.ids.targetNotificationId !== null;
@@ -605,7 +617,9 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
 
       let notification = schedulingFailedResult;
       try {
-        notification = await notifications.schedule(persistedReminder, {});
+        notification = await notifications.schedule(persistedReminder, {
+          permissionMode: 'check-only',
+        });
         const hasReplacement =
           notification.ids.previousNotificationId !== null ||
           notification.ids.targetNotificationId !== null;
