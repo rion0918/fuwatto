@@ -532,7 +532,11 @@ test('title update returns persisted update when replacement scheduling fails', 
     throw new Error('schedule failed');
   };
 
-  const result = await createReminderUseCases(dependencies).updateTitle(reminder.id, ' New title ');
+  const result = await createReminderUseCases(dependencies).updateTitle(
+    reminder.id,
+    ' New title ',
+    { now: new Date('2026-07-12T09:00:00') },
+  );
   assert.equal(result?.title, 'New title');
   assert.deepEqual(events, ['update-title', 'schedule', 'cancel', 'notification-ids', 'widget']);
 });
@@ -580,7 +584,9 @@ test('title update clears old notification ids and retries after replacement sch
   });
 
   const useCases = createReminderUseCases(dependencies);
-  const updated = await useCases.updateTitle(reminder.id, 'New title');
+  const updated = await useCases.updateTitle(reminder.id, 'New title', {
+    now: new Date('2026-07-12T09:00:00'),
+  });
 
   assert.equal(updated?.title, 'New title');
   assert.equal(updated?.previousNotificationId, null);
@@ -633,7 +639,9 @@ test('title update cleans up replacement notifications when notification id pers
     );
   };
 
-  const result = await createReminderUseCases(dependencies).updateTitle(reminder.id, 'New title');
+  const result = await createReminderUseCases(dependencies).updateTitle(reminder.id, 'New title', {
+    now: new Date('2026-07-12T09:00:00'),
+  });
 
   assert.equal(result?.title, 'New title');
   assert.equal(result?.previousNotificationId, null);
@@ -645,6 +653,173 @@ test('title update cleans up replacement notifications when notification id pers
     'notification-ids:null:null',
     'widget',
   ]);
+});
+
+test('title update schedules replacement notifications with check-only permission mode', async () => {
+  const events: string[] = [];
+  const dependencies = makeDependencies(events);
+  let current: Reminder = {
+    ...reminder,
+    previousNotificationId: 'old-previous',
+    targetNotificationId: 'old-target',
+  };
+  dependencies.reminders.getById = async () => current;
+  dependencies.reminders.updateTitle = async (_id, title) => {
+    events.push('update-title');
+    current = { ...current, title };
+    return current;
+  };
+  dependencies.reminders.updateNotificationIds = async (_id, ids) => {
+    events.push('notification-ids');
+    current = { ...current, ...ids };
+    return current;
+  };
+  dependencies.notifications.schedule = async (_candidate, options) => {
+    events.push(`schedule:${options.permissionMode ?? 'undefined'}`);
+    return scheduledNotification;
+  };
+
+  const result = await createReminderUseCases(dependencies).updateTitle(reminder.id, 'New title', {
+    now: new Date('2026-07-12T09:00:00'),
+  });
+
+  assert.equal(result?.title, 'New title');
+  assert.equal(result?.previousNotificationId, 'previous');
+  assert.equal(result?.targetNotificationId, 'target');
+  assert.deepEqual(events, [
+    'update-title',
+    'schedule:check-only',
+    'cancel',
+    'notification-ids',
+    'widget',
+  ]);
+});
+
+test('title update clears old notification ids when check-only notification scheduling is denied', async () => {
+  const events: string[] = [];
+  const dependencies = makeDependencies(events);
+  let current: Reminder = {
+    ...reminder,
+    previousNotificationId: 'old-previous',
+    targetNotificationId: 'old-target',
+  };
+  dependencies.reminders.getById = async () => current;
+  dependencies.reminders.updateTitle = async (_id, title) => {
+    events.push('update-title');
+    current = { ...current, title };
+    return current;
+  };
+  dependencies.reminders.updateNotificationIds = async (_id, ids) => {
+    events.push(
+      `notification-ids:${ids.previousNotificationId ?? 'null'}:${ids.targetNotificationId ?? 'null'}`,
+    );
+    current = { ...current, ...ids };
+    return current;
+  };
+  dependencies.notifications.cancel = async (candidate) => {
+    events.push(
+      `cancel:${candidate.previousNotificationId ?? 'null'}:${candidate.targetNotificationId ?? 'null'}`,
+    );
+  };
+  dependencies.notifications.schedule = async (_candidate, options) => {
+    events.push(`schedule:${options.permissionMode ?? 'undefined'}`);
+    return notScheduledNotification('notification-permission-denied');
+  };
+
+  const result = await createReminderUseCases(dependencies).updateTitle(reminder.id, 'New title', {
+    now: new Date('2026-07-12T09:00:00'),
+  });
+
+  assert.equal(result?.title, 'New title');
+  assert.equal(result?.previousNotificationId, null);
+  assert.equal(result?.targetNotificationId, null);
+  assert.deepEqual(events, [
+    'update-title',
+    'schedule:check-only',
+    'cancel:old-previous:old-target',
+    'notification-ids:null:null',
+    'widget',
+  ]);
+});
+
+test('title update skips notification scheduling for expired reminders while cancelling old notifications and clearing ids', async () => {
+  const cases: { name: string; initial: Reminder; now?: Date }[] = [
+    {
+      name: 'status expired with explicit now before expiresAt',
+      initial: {
+        ...reminder,
+        status: 'expired',
+        previousNotificationId: 'old-previous',
+        targetNotificationId: 'old-target',
+      },
+      now: new Date('2026-07-12T09:00:00'),
+    },
+    {
+      name: 'status expired with default now (2-argument call)',
+      initial: {
+        ...reminder,
+        status: 'expired',
+        expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+        previousNotificationId: 'old-previous',
+        targetNotificationId: 'old-target',
+      },
+    },
+    {
+      name: 'active status past expiresAt',
+      initial: {
+        ...reminder,
+        status: 'active',
+        previousNotificationId: 'old-previous',
+        targetNotificationId: 'old-target',
+      },
+      now: new Date('2026-07-15T00:00:00'),
+    },
+  ];
+
+  for (const testCase of cases) {
+    const events: string[] = [];
+    const dependencies = makeDependencies(events);
+    let current: Reminder = testCase.initial;
+    dependencies.reminders.getById = async () => current;
+    dependencies.reminders.updateTitle = async (_id, title) => {
+      events.push('update-title');
+      current = { ...current, title };
+      return current;
+    };
+    dependencies.reminders.updateNotificationIds = async (_id, ids) => {
+      events.push(
+        `notification-ids:${ids.previousNotificationId ?? 'null'}:${ids.targetNotificationId ?? 'null'}`,
+      );
+      current = { ...current, ...ids };
+      return current;
+    };
+    dependencies.notifications.cancel = async (candidate) => {
+      events.push(
+        `cancel:${candidate.previousNotificationId ?? 'null'}:${candidate.targetNotificationId ?? 'null'}`,
+      );
+    };
+    let scheduleCalls = 0;
+    dependencies.notifications.schedule = async () => {
+      scheduleCalls += 1;
+      events.push('schedule');
+      return scheduledNotification;
+    };
+
+    const useCases = createReminderUseCases(dependencies);
+    const result = testCase.now
+      ? await useCases.updateTitle(current.id, 'Updated expired title', { now: testCase.now })
+      : await useCases.updateTitle(current.id, 'Updated expired title');
+
+    assert.equal(scheduleCalls, 0, testCase.name);
+    assert.equal(result?.title, 'Updated expired title', testCase.name);
+    assert.equal(result?.previousNotificationId, null, testCase.name);
+    assert.equal(result?.targetNotificationId, null, testCase.name);
+    assert.deepEqual(
+      events,
+      ['update-title', 'cancel:old-previous:old-target', 'notification-ids:null:null', 'widget'],
+      testCase.name,
+    );
+  }
 });
 
 test('schedule update changes date and time and replaces both notifications', async () => {
@@ -688,6 +863,48 @@ test('schedule update changes date and time and replaces both notifications', as
     'update-schedule:null',
     'cancel',
     'schedule',
+    'notification-ids',
+    'widget',
+  ]);
+});
+
+test('schedule update schedules replacement notifications with check-only permission mode', async () => {
+  const events: string[] = [];
+  const dependencies = makeDependencies(events);
+  let current: Reminder = {
+    ...reminder,
+    previousNotificationId: 'old-previous',
+    targetNotificationId: 'old-target',
+  };
+  dependencies.reminders.getById = async () => current;
+  dependencies.reminders.updateSchedule = async (_id, update) => {
+    events.push(`update-schedule:${update.targetNotificationId ?? 'null'}`);
+    current = { ...current, ...update };
+    return current;
+  };
+  dependencies.reminders.updateNotificationIds = async (_id, ids) => {
+    events.push('notification-ids');
+    current = { ...current, ...ids };
+    return current;
+  };
+  dependencies.notifications.schedule = async (_candidate, options) => {
+    events.push(`schedule:${options.permissionMode ?? 'undefined'}`);
+    return scheduledNotification;
+  };
+
+  const result = await createReminderUseCases(dependencies).updateSchedule(
+    reminder.id,
+    { targetDate: '2026-07-15', targetTime: '18:30' },
+    { now: new Date('2026-07-14T09:00:00') },
+  );
+
+  assert.equal(result?.notification.status, 'scheduled');
+  assert.equal(result?.reminder.previousNotificationId, 'previous');
+  assert.equal(result?.reminder.targetNotificationId, 'target');
+  assert.deepEqual(events, [
+    'update-schedule:null',
+    'cancel',
+    'schedule:check-only',
     'notification-ids',
     'widget',
   ]);
