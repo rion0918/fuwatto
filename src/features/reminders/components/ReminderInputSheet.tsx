@@ -211,6 +211,12 @@ export function ReminderInputSheet({
   const resetInput = useReminderUiStore((state) => state.resetInput);
   isOpenRef.current = isOpen;
 
+  useEffect(() => {
+    if (isOpen) {
+      refreshReferenceDate();
+    }
+  }, [customTargetDate, dateOffset, isOpen, refreshReferenceDate]);
+
   const datePickerValue = useMemo(() => {
     if (!customTargetDate) {
       return minCustomDate;

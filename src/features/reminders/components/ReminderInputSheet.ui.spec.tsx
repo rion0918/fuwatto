@@ -238,4 +238,18 @@ describe('ReminderInputSheet custom time selection', () => {
         .length,
     ).toBeGreaterThanOrEqual(1);
   });
+
+  it('refreshes referenceDate when dateOffset changes after crossing midnight while open', async () => {
+    jest.setSystemTime(new Date(2030, 4, 12, 23, 50));
+    await act(async () => {
+      useReminderUiStore.getState().openQuickAdd('23:55');
+    });
+    const view = await render(<ReminderInputSheet defaultTargetTime="23:55" />);
+    expect(view.getByText('2030/5/12（日）')).toBeTruthy();
+
+    jest.setSystemTime(new Date(2030, 4, 13, 0, 5));
+    await fireEvent.press(view.getByText('明日'));
+
+    expect(view.getByText('2030/5/14（火）')).toBeTruthy();
+  });
 });
