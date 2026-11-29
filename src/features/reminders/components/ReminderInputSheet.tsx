@@ -54,7 +54,7 @@ export type ReminderInputSheetProps = {
   allDayNotifyTime?: string;
   presets?: TimePreset[];
   isSaving?: boolean;
-  onSave?: (title: string) => Promise<void> | void;
+  onSave?: (title: string, targetDate?: string) => Promise<void> | void;
 };
 
 const QUICK_ADD_BOTTOM_CLEARANCE = 24;
@@ -216,6 +216,23 @@ export function ReminderInputSheet({
       refreshReferenceDate();
     }
   }, [customTargetDate, dateOffset, isOpen, refreshReferenceDate]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      return;
+    }
+
+    const now = new Date();
+    const nextMidnight = addDays(startOfDay(now), 1);
+    const msUntilMidnight = Math.max(1, nextMidnight.getTime() - now.getTime());
+    const timerId = setTimeout(() => {
+      refreshReferenceDate();
+    }, msUntilMidnight);
+
+    return () => {
+      clearTimeout(timerId);
+    };
+  }, [isOpen, referenceDate, refreshReferenceDate]);
 
   const datePickerValue = useMemo(() => {
     if (!customTargetDate) {
@@ -813,14 +830,7 @@ export function ReminderInputSheet({
       }
 
       const now = new Date();
-      const latestReferenceDate = startOfDay(now);
-      setReferenceDate((prev) =>
-        prev.getTime() === latestReferenceDate.getTime() ? prev : latestReferenceDate,
-      );
-      const currentTargetDate = customTargetDate
-        ? new Date(`${customTargetDate}T00:00:00`)
-        : addDays(latestReferenceDate, dateOffset);
-      const currentTargetAt = buildTargetDateTime(currentTargetDate, time);
+      const currentTargetAt = buildTargetDateTime(selectedTargetDate, time);
       const currentEndOfTargetDay = set(currentTargetAt, {
         hours: 23,
         minutes: 59,
@@ -831,15 +841,17 @@ export function ReminderInputSheet({
         ? currentEndOfTargetDay.getTime() > now.getTime()
         : currentTargetAt.getTime() > now.getTime();
       if (!isCurrentTargetFuture) {
+        refreshReferenceDate();
         setTitleNotice('過去の日時は選べません。お知らせを受け取る未来の日時を選んでください。');
         return;
       }
 
+      const resolvedTargetDate = format(selectedTargetDate, 'yyyy-MM-dd');
       setTitleNotice(null);
       setTitle(normalizedTitle);
       isSaveRequestedRef.current = true;
       try {
-        await onSave?.(normalizedTitle);
+        await onSave?.(normalizedTitle, resolvedTargetDate);
         resetTitle();
         if (isOpenRef.current && !isClosingRef.current) {
           resetDraftTitle(true);
@@ -857,12 +869,12 @@ export function ReminderInputSheet({
     },
     [
       allDay,
-      customTargetDate,
-      dateOffset,
       isSaving,
       onSave,
+      refreshReferenceDate,
       resetDraftTitle,
       resetTitle,
+      selectedTargetDate,
       setTitle,
       time,
     ],

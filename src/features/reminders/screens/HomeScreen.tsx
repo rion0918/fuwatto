@@ -635,12 +635,12 @@ export function HomeScreen() {
     }
   };
 
-  const handleSave = async (title: string) => {
+  const handleSave = async (title: string, resolvedTargetDate?: string) => {
     analytics.captureQuickAddSubmitted({ datePreset, allDay });
     const input: PendingReminderSaveInput = {
       title,
       dateOffset,
-      customTargetDate,
+      customTargetDate: resolvedTargetDate ?? customTargetDate,
       targetTime,
       allDay,
       useTestNotifications: __DEV__ && isNotificationTestModeEnabled,
