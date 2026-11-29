@@ -551,10 +551,7 @@ describe('SettingsScreen raise-to-speak setup', () => {
     await fireEvent.press(view.getByLabelText('左右に傾けて音声入力の設定をキャンセル'));
 
     await waitFor(() => {
-      expect(mockSettingsUpdate).toHaveBeenLastCalledWith({
-        raiseToSpeakEnabled: false,
-        raiseToSpeakIntroSeen: false,
-      });
+      expect(mockSettingsUpdate).not.toHaveBeenCalled();
       expect(view.queryByText('開始の動きを確認できました')).toBeNull();
     });
     view.unmount();
@@ -566,7 +563,7 @@ describe('SettingsScreen raise-to-speak setup', () => {
     const enabledSwitch = view.getByLabelText('左右に傾けて音声入力');
     await fireEvent(enabledSwitch, 'valueChange', true);
     await waitFor(() => {
-      expect(mockSettingsUpdate).toHaveBeenCalledWith({ raiseToSpeakEnabled: true });
+      expect(mockSettingsUpdate).not.toHaveBeenCalled();
       expect(view.getByLabelText('左右に傾けて音声入力を使ってみる')).toBeOnTheScreen();
     });
 
@@ -608,6 +605,53 @@ describe('SettingsScreen raise-to-speak setup', () => {
     expect(mockEvents.indexOf('haptic')).toBeGreaterThan(
       mockEvents.findIndex((event) => event.includes('raiseToSpeakIntroSeen')),
     );
+  });
+
+  it('opens intro modal for legacy enabled-without-intro state and resets to off on dismiss', async () => {
+    mockSettingsState = {
+      ...mockSettingsState,
+      raiseToSpeakEnabled: true,
+      raiseToSpeakIntroSeen: false,
+    };
+
+    const view = await render(<SettingsScreen />);
+    await waitFor(() => {
+      expect(view.getByLabelText('左右に傾けて音声入力を使ってみる')).toBeOnTheScreen();
+    });
+
+    await fireEvent.press(view.getByLabelText('今は音声入力を使わない'));
+    await waitFor(() => {
+      expect(mockSettingsUpdate).toHaveBeenCalledWith({
+        raiseToSpeakEnabled: false,
+        raiseToSpeakIntroSeen: false,
+      });
+    });
+    view.unmount();
+  });
+
+  it('keeps intro modal open with error message when resetting legacy state on dismiss fails', async () => {
+    mockSettingsState = {
+      ...mockSettingsState,
+      raiseToSpeakEnabled: true,
+      raiseToSpeakIntroSeen: false,
+    };
+    mockSettingsUpdate.mockImplementationOnce(() => {
+      throw new Error('save failed');
+    });
+
+    const view = await render(<SettingsScreen />);
+    await waitFor(() => {
+      expect(view.getByLabelText('左右に傾けて音声入力を使ってみる')).toBeOnTheScreen();
+    });
+
+    await fireEvent.press(view.getByLabelText('今は音声入力を使わない'));
+    await waitFor(() => {
+      expect(
+        view.getByText('設定を保存できませんでした。もう一度お試しください。'),
+      ).toBeOnTheScreen();
+      expect(view.getByLabelText('左右に傾けて音声入力を使ってみる')).toBeOnTheScreen();
+    });
+    view.unmount();
   });
 
   it('shows success feedback for one second and then closes the setup', async () => {

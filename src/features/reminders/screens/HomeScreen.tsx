@@ -2,10 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import * as Haptics from 'expo-haptics';
 import {
   Alert,
-  AppState,
   BackHandler,
   Image,
   ImageBackground,
@@ -25,11 +23,7 @@ import { ReminderDepartureSheet } from '../components/ReminderDepartureSheet';
 import { ReminderReviewEntry } from '../components/ReminderReviewEntry';
 import { ReminderInputSheet } from '../components/ReminderInputSheet';
 import { NotificationPermissionIntroModal } from '../components/NotificationPermissionIntroModal';
-import {
-  RaiseToSpeakIntroModal,
-  type RaiseToSpeakCalibrationPhase,
-  type RaiseToSpeakSetupFailureReason,
-} from '../components/RaiseToSpeakIntroModal';
+import { RaiseToSpeakIntroModal } from '../components/RaiseToSpeakIntroModal';
 import { ReminderSelectionBar } from '../components/ReminderSelectionBar';
 import { makeBulkDeleteMotions } from '../components/reminderBulkDeleteMotion';
 import { useWidgetDetailIntent } from '../presentation/useWidgetDetailIntent';
@@ -53,10 +47,7 @@ import {
 import { getNextAvailableTimeForToday } from '../utils/reminderTimePresets';
 import { triggerReminderSelectionHaptic } from '../utils/reminderSelectionFeedback';
 import { FREE_ACTIVE_REMINDER_LIMIT } from '../../purchases/domain/proAccess';
-import {
-  useRaiseToSpeakGesture,
-  type RaiseToSpeakGestureStopReason,
-} from '../hooks/useRaiseToSpeakGesture';
+import { useRaiseToSpeakCalibration } from '../hooks/useRaiseToSpeakCalibration';
 
 const appIcon = require('../../../../assets/app-icon.png');
 const reminderDetailBubbles = require('../../../../assets/reminder-detail-bubbles.png');
@@ -175,14 +166,6 @@ export function HomeScreen() {
   const [isBulkDeletionInProgress, setIsBulkDeletionInProgress] = useState(false);
   const [bulkDeleteMotions, setBulkDeleteMotions] = useState<readonly BubbleDeleteMotion[]>([]);
   const consumedIntentRef = useRef<string | null>(null);
-  const [isRaiseToSpeakSetupBusy, setIsRaiseToSpeakSetupBusy] = useState(false);
-  const [isRaiseToSpeakCalibrating, setIsRaiseToSpeakCalibrating] = useState(false);
-  const [raiseToSpeakCalibrationPhase, setRaiseToSpeakCalibrationPhase] =
-    useState<RaiseToSpeakCalibrationPhase>('intro');
-  const [raiseToSpeakSetupMessage, setRaiseToSpeakSetupMessage] = useState<string | null>(null);
-  const [raiseToSpeakSetupFailureReason, setRaiseToSpeakSetupFailureReason] =
-    useState<RaiseToSpeakSetupFailureReason | null>(null);
-  const [raiseToSpeakPermissionCanAskAgain, setRaiseToSpeakPermissionCanAskAgain] = useState(true);
   const [raiseToSpeakOnboardingSession, setRaiseToSpeakOnboardingSession] = useState(false);
   const raiseToSpeakBackActionRef = useRef<(() => boolean) | null>(null);
   const [isNotificationPermissionIntroVisible, setIsNotificationPermissionIntroVisible] =
@@ -195,34 +178,6 @@ export function HomeScreen() {
   const shouldShowRaiseToSpeakOnboarding = Boolean(
     settings && !settings.raiseToSpeakOnboardingCompleted && !isAnalyticsConsentPending,
   );
-  const isRaiseToSpeakOnboardingActive =
-    shouldShowRaiseToSpeakOnboarding ||
-    (raiseToSpeakOnboardingSession && raiseToSpeakCalibrationPhase === 'success');
-  const isOnboardingGatePending =
-    !settings || isAnalyticsConsentPending || isRaiseToSpeakOnboardingActive;
-
-  useEffect(() => {
-    if (shouldShowRaiseToSpeakOnboarding) {
-      setRaiseToSpeakOnboardingSession(true);
-    } else if (raiseToSpeakCalibrationPhase !== 'success') {
-      setRaiseToSpeakOnboardingSession(false);
-    }
-  }, [raiseToSpeakCalibrationPhase, shouldShowRaiseToSpeakOnboarding]);
-
-  useEffect(() => {
-    if (!isRaiseToSpeakCalibrating) return undefined;
-
-    const subscription = AppState.addEventListener('change', (nextAppState) => {
-      if (nextAppState === 'background') {
-        setRaiseToSpeakCalibrationPhase('awaiting-tilt');
-        setRaiseToSpeakSetupMessage(null);
-      }
-    });
-
-    return () => {
-      subscription.remove();
-    };
-  }, [isRaiseToSpeakCalibrating]);
 
   const selectedReminder = reminders.find((r) => r.id === selectedReminderId) || null;
   const { upcomingReminders, pastReminders } = useMemo(() => {
@@ -240,6 +195,75 @@ export function HomeScreen() {
   const allRemindersSelected =
     upcomingReminders.length > 0 && selectedCount === upcomingReminders.length;
   const isSelectionBusy = isDeletingReminders || isBulkDeletionInProgress;
+
+  const {
+    isBusy: isRaiseToSpeakSetupBusy,
+    setIsBusy: setIsRaiseToSpeakSetupBusy,
+    isCalibrating: isRaiseToSpeakCalibrating,
+    phase: raiseToSpeakCalibrationPhase,
+    setupMessage: raiseToSpeakSetupMessage,
+    setSetupMessage: setRaiseToSpeakSetupMessage,
+    setupFailureReason: raiseToSpeakSetupFailureReason,
+    setSetupFailureReason: setRaiseToSpeakSetupFailureReason,
+    permissionCanAskAgain: raiseToSpeakPermissionCanAskAgain,
+    sensorStatus: raiseToSpeakSensorStatus,
+    sensorFailureReason: raiseToSpeakSensorFailureReason,
+    retrySensor: retryRaiseToSpeakSensor,
+    tiltProgress: raiseToSpeakTiltProgress,
+    handlePrepare: handlePrepareRaiseToSpeak,
+    resetCalibration: resetRaiseToSpeakCalibration,
+    completeSuccess: completeRaiseToSpeakSuccess,
+    handleOpenSettings: handleOpenRaiseToSpeakSettings,
+  } = useRaiseToSpeakCalibration({
+    prepareRaiseToSpeak: raiseToSpeak.prepare,
+    isOnboardingActive: shouldShowRaiseToSpeakOnboarding,
+    gestureEnabled: Boolean(settings?.raiseToSpeakEnabled),
+    gestureBlocked:
+      !settings ||
+      isAnalyticsConsentPending ||
+      shouldShowRaiseToSpeakOnboarding ||
+      !settings.raiseToSpeakIntroSeen ||
+      isSelectionMode ||
+      isSelectionBusy ||
+      selectedReminder !== null ||
+      isDepartureSheetOpen ||
+      isQuickAddPickerOpen ||
+      isSaving,
+    onCalibrationSuccess: async () => {
+      await updateSettings({
+        raiseToSpeakEnabled: true,
+        raiseToSpeakIntroSeen: true,
+        ...(shouldShowRaiseToSpeakOnboarding ? { raiseToSpeakOnboardingCompleted: true } : {}),
+      });
+    },
+    onCalibrationSaveError: () => {
+      raiseSessionActiveRef.current = false;
+    },
+    onGestureStart: () => {
+      raiseSessionActiveRef.current = true;
+      void requestQuickAdd('raise_to_speak', { inputMode: 'voice' }).then((opened) => {
+        if (!opened) raiseSessionActiveRef.current = false;
+      });
+    },
+    onGestureStop: () => {
+      raiseSessionActiveRef.current = false;
+      requestVoiceInputStop();
+    },
+  });
+
+  const isRaiseToSpeakOnboardingActive =
+    shouldShowRaiseToSpeakOnboarding ||
+    (raiseToSpeakOnboardingSession && raiseToSpeakCalibrationPhase === 'success');
+  const isOnboardingGatePending =
+    !settings || isAnalyticsConsentPending || isRaiseToSpeakOnboardingActive;
+
+  useEffect(() => {
+    if (shouldShowRaiseToSpeakOnboarding) {
+      setRaiseToSpeakOnboardingSession(true);
+    } else if (raiseToSpeakCalibrationPhase !== 'success') {
+      setRaiseToSpeakOnboardingSession(false);
+    }
+  }, [raiseToSpeakCalibrationPhase, shouldShowRaiseToSpeakOnboarding]);
 
   const [deleteMotion, setDeleteMotion] = useState<BubbleDeleteMotion | null>(null);
   const openPastReminders = useCallback(() => {
@@ -938,10 +962,7 @@ export function HomeScreen() {
   const handleSkipRaiseToSpeakOnboarding = useCallback(async () => {
     if (isRaiseToSpeakSetupBusy) return;
 
-    setRaiseToSpeakSetupMessage(null);
-    setRaiseToSpeakSetupFailureReason(null);
-    setIsRaiseToSpeakCalibrating(false);
-    setRaiseToSpeakCalibrationPhase('intro');
+    resetRaiseToSpeakCalibration();
     setIsRaiseToSpeakSetupBusy(true);
     try {
       await updateSettings({
@@ -960,10 +981,7 @@ export function HomeScreen() {
     if (isRaiseToSpeakSetupBusy) return;
 
     const wasCalibrating = isRaiseToSpeakCalibrating;
-    setRaiseToSpeakSetupMessage(null);
-    setRaiseToSpeakSetupFailureReason(null);
-    setIsRaiseToSpeakCalibrating(false);
-    setRaiseToSpeakCalibrationPhase('intro');
+    resetRaiseToSpeakCalibration();
 
     if (isRaiseToSpeakOnboardingActive) {
       if (wasCalibrating) {
@@ -980,134 +998,9 @@ export function HomeScreen() {
     isRaiseToSpeakCalibrating,
     isRaiseToSpeakOnboardingActive,
     isRaiseToSpeakSetupBusy,
+    resetRaiseToSpeakCalibration,
     updateSettings,
   ]);
-
-  const handlePrepareRaiseToSpeak = useCallback(async () => {
-    if (isRaiseToSpeakSetupBusy) return;
-
-    setIsRaiseToSpeakSetupBusy(true);
-    setRaiseToSpeakCalibrationPhase('preparing');
-    setRaiseToSpeakSetupMessage(null);
-    setRaiseToSpeakSetupFailureReason(null);
-    setRaiseToSpeakPermissionCanAskAgain(true);
-    try {
-      const result = await raiseToSpeak.prepare();
-      if (result.status === 'ready') {
-        setIsRaiseToSpeakCalibrating(true);
-        setRaiseToSpeakCalibrationPhase('awaiting-tilt');
-        return;
-      }
-
-      if (result.status === 'permission-denied') {
-        setRaiseToSpeakCalibrationPhase('intro');
-        setRaiseToSpeakSetupFailureReason('permission-denied');
-        setRaiseToSpeakPermissionCanAskAgain(result.canAskAgain);
-        const permissionLabel = Platform.OS === 'android' ? 'マイク' : 'マイクとモーション';
-        const message = result.canAskAgain
-          ? `${permissionLabel}の権限を許可してください。`
-          : `端末の設定で${permissionLabel}の権限を許可してください。`;
-        setRaiseToSpeakSetupMessage(message);
-        if (!result.canAskAgain && !isRaiseToSpeakOnboardingActive) {
-          Alert.alert('権限が必要です', message, [
-            { text: 'あとで', style: 'cancel' },
-            { text: '設定を開く', onPress: () => void Linking.openSettings() },
-          ]);
-        }
-        return;
-      }
-
-      const message = {
-        'motion-unavailable': 'この端末ではモーション検出を利用できません。',
-        'model-unavailable':
-          '音声モデルを読み込めません。アプリを再起動するか、手入力を利用してください。',
-        'speech-unavailable': 'この端末では日本語の音声認識を利用できません。',
-      }[result.status];
-      setRaiseToSpeakCalibrationPhase('intro');
-      setRaiseToSpeakSetupFailureReason('unavailable');
-      setRaiseToSpeakSetupMessage(message);
-    } catch {
-      setRaiseToSpeakCalibrationPhase('intro');
-      setRaiseToSpeakSetupFailureReason('unavailable');
-      setRaiseToSpeakSetupMessage('音声入力の準備を完了できませんでした。');
-    } finally {
-      setIsRaiseToSpeakSetupBusy(false);
-    }
-  }, [isRaiseToSpeakOnboardingActive, isRaiseToSpeakSetupBusy, raiseToSpeak]);
-
-  const handleRaiseToSpeakStart = useCallback(() => {
-    if (isRaiseToSpeakCalibrating) {
-      if (isRaiseToSpeakSetupBusy || raiseToSpeakCalibrationPhase !== 'awaiting-tilt') {
-        return;
-      }
-
-      setRaiseToSpeakCalibrationPhase('awaiting-upright');
-      setRaiseToSpeakSetupMessage(null);
-      void Haptics.selectionAsync().catch(() => {});
-      return;
-    }
-
-    raiseSessionActiveRef.current = true;
-    void requestQuickAdd('raise_to_speak', { inputMode: 'voice' }).then((opened) => {
-      if (!opened) raiseSessionActiveRef.current = false;
-    });
-  }, [
-    isRaiseToSpeakCalibrating,
-    isRaiseToSpeakSetupBusy,
-    raiseToSpeakCalibrationPhase,
-    requestQuickAdd,
-  ]);
-
-  const handleRaiseToSpeakStop = useCallback(
-    async (reason: RaiseToSpeakGestureStopReason) => {
-      if (isRaiseToSpeakCalibrating) {
-        if (isRaiseToSpeakSetupBusy || raiseToSpeakCalibrationPhase !== 'awaiting-upright') {
-          return;
-        }
-
-        if (reason !== 'portrait') {
-          setRaiseToSpeakCalibrationPhase('awaiting-tilt');
-          setRaiseToSpeakSetupMessage('いったん縦に戻して、もう一度傾けてください。');
-          return;
-        }
-
-        setIsRaiseToSpeakSetupBusy(true);
-        setRaiseToSpeakCalibrationPhase('saving');
-        try {
-          await updateSettings({
-            raiseToSpeakEnabled: true,
-            raiseToSpeakIntroSeen: true,
-            ...(isRaiseToSpeakOnboardingActive ? { raiseToSpeakOnboardingCompleted: true } : {}),
-          });
-          setIsRaiseToSpeakCalibrating(false);
-          setRaiseToSpeakCalibrationPhase('success');
-          setRaiseToSpeakSetupMessage(null);
-          setRaiseToSpeakSetupFailureReason(null);
-          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-        } catch {
-          raiseSessionActiveRef.current = false;
-          setIsRaiseToSpeakCalibrating(false);
-          setRaiseToSpeakCalibrationPhase('intro');
-          setRaiseToSpeakSetupFailureReason('save-failed');
-          setRaiseToSpeakSetupMessage('設定を保存できませんでした。もう一度お試しください。');
-        } finally {
-          setIsRaiseToSpeakSetupBusy(false);
-        }
-        return;
-      }
-
-      raiseSessionActiveRef.current = false;
-      requestVoiceInputStop();
-    },
-    [
-      isRaiseToSpeakCalibrating,
-      isRaiseToSpeakOnboardingActive,
-      isRaiseToSpeakSetupBusy,
-      raiseToSpeakCalibrationPhase,
-      requestVoiceInputStop,
-      updateSettings,
-    ],
-  );
 
   const isRaiseToSpeakIntroModalVisible = Boolean(
     !isAnalyticsConsentPending &&
@@ -1136,31 +1029,6 @@ export function HomeScreen() {
     isRaiseToSpeakSetupBusy,
     raiseToSpeakCalibrationPhase,
   ]);
-
-  const {
-    sensorStatus: raiseToSpeakSensorStatus,
-    sensorFailureReason: raiseToSpeakSensorFailureReason,
-    retrySensor: retryRaiseToSpeakSensor,
-    tiltProgress: raiseToSpeakTiltProgress,
-  } = useRaiseToSpeakGesture({
-    enabled: Boolean(settings?.raiseToSpeakEnabled) || isRaiseToSpeakCalibrating,
-    trackTiltProgress: isRaiseToSpeakCalibrating,
-    blocked:
-      !settings ||
-      isAnalyticsConsentPending ||
-      (isRaiseToSpeakOnboardingActive && !isRaiseToSpeakCalibrating) ||
-      (!settings.raiseToSpeakIntroSeen && !isRaiseToSpeakCalibrating) ||
-      isRaiseToSpeakSetupBusy ||
-      raiseToSpeakCalibrationPhase === 'success' ||
-      isSelectionMode ||
-      isSelectionBusy ||
-      selectedReminder !== null ||
-      isDepartureSheetOpen ||
-      isQuickAddPickerOpen ||
-      isSaving,
-    onStart: handleRaiseToSpeakStart,
-    onStop: handleRaiseToSpeakStop,
-  });
 
   const isAddButtonDisabled = isSaving;
   const isBubbleIdleDisabled = isSaving;
@@ -1452,9 +1320,9 @@ export function HomeScreen() {
         onEnable={() => void handlePrepareRaiseToSpeak()}
         onDismiss={handleDismissRaiseToSpeakIntro}
         onSkip={() => void handleSkipRaiseToSpeakOnboarding()}
-        onOpenSettings={() => void Linking.openSettings()}
+        onOpenSettings={handleOpenRaiseToSpeakSettings}
         onRetry={retryRaiseToSpeakSensor}
-        onSuccessComplete={() => setRaiseToSpeakCalibrationPhase('intro')}
+        onSuccessComplete={completeRaiseToSpeakSuccess}
       />
       <NotificationPermissionIntroModal
         visible={isNotificationPermissionIntroVisible}
