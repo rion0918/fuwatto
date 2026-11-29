@@ -183,7 +183,7 @@ test('settings shows the side-tilt voice intro on the first enable before prepar
     /tiltProgress=\{raiseToSpeakTiltProgress\}/,
     /onRetry=\{retryRaiseToSpeakSensor\}/,
     /onOpenSettings=\{handleOpenRaiseToSpeakSettings\}/,
-    /visible=\{Boolean\(isRaiseToSpeakIntroOpen \|\| raiseToSpeakCalibrationPhase === 'success'\)\}/,
+    /visible=\{Boolean\(\s*isRaiseToSpeakIntroOpen \|\|[\s\S]*?raiseToSpeakCalibrationPhase === 'success'/,
     /onEnable=\{\(\) => void handlePrepareRaiseToSpeak\(\)\}/,
     /onDismiss=\{handleDismissRaiseToSpeakIntro\}/,
     /completeRaiseToSpeakSuccess\(\);/,

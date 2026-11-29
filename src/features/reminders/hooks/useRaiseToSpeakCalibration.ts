@@ -48,8 +48,11 @@ export function useRaiseToSpeakCalibration({
 
     const subscription = AppState.addEventListener('change', (nextAppState) => {
       if (nextAppState === 'background') {
-        setPhase('awaiting-tilt');
-        setSetupMessage(null);
+        setPhase((current) => {
+          if (current === 'saving') return current;
+          setSetupMessage(null);
+          return 'awaiting-tilt';
+        });
       }
     });
 
@@ -180,7 +183,12 @@ export function useRaiseToSpeakCalibration({
   });
 
   const handleOpenSettings = useCallback(() => {
-    void Linking.openSettings();
+    void Linking.openSettings().catch(() => {
+      const permissionLabel = Platform.OS === 'android' ? 'マイク' : 'マイクとモーション';
+      setSetupMessage(
+        `設定を開けませんでした。端末の設定アプリから${permissionLabel}の権限を許可してください。`,
+      );
+    });
   }, []);
 
   const completeSuccess = useCallback(() => {

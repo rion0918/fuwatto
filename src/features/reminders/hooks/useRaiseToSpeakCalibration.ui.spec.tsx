@@ -134,4 +134,81 @@ describe('useRaiseToSpeakCalibration', () => {
     expect(result.current.setupMessage).toBeNull();
     addEventListenerSpy.mockRestore();
   });
+
+  it('keeps saving phase when backgrounded while persisting calibration', async () => {
+    const prepareRaiseToSpeak = jest.fn().mockResolvedValue({ status: 'ready' });
+    let resolveSave: (() => void) | undefined;
+    const onCalibrationSuccess = jest.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveSave = resolve;
+        }),
+    );
+    let appStateListener: ((state: string) => void) | undefined;
+    const addEventListenerSpy = jest
+      .spyOn(AppState, 'addEventListener')
+      .mockImplementation((_event, listener) => {
+        appStateListener = listener as (state: string) => void;
+        return { remove: jest.fn() } as unknown as ReturnType<typeof AppState.addEventListener>;
+      });
+
+    const { result } = await renderHook(() =>
+      useRaiseToSpeakCalibration({
+        prepareRaiseToSpeak,
+        onCalibrationSuccess,
+      }),
+    );
+
+    await act(async () => {
+      await result.current.handlePrepare();
+    });
+
+    await act(async () => {
+      const opts = mockUseRaiseToSpeakGesture.mock.calls.at(-1)?.[0] as {
+        onStart: () => void;
+      };
+      opts.onStart();
+    });
+
+    await act(async () => {
+      const opts = mockUseRaiseToSpeakGesture.mock.calls.at(-1)?.[0] as {
+        onStop: (reason: 'portrait' | 'interrupted') => Promise<void>;
+      };
+      void opts.onStop('portrait');
+    });
+    expect(result.current.phase).toBe('saving');
+
+    await act(async () => {
+      appStateListener?.('background');
+    });
+    expect(result.current.phase).toBe('saving');
+
+    await act(async () => {
+      resolveSave?.();
+    });
+    expect(result.current.phase).toBe('success');
+    addEventListenerSpy.mockRestore();
+  });
+
+  it('sets guidance message when Linking.openSettings rejects', async () => {
+    const prepareRaiseToSpeak = jest.fn().mockResolvedValue({ status: 'ready' });
+    const onCalibrationSuccess = jest.fn().mockResolvedValue(undefined);
+    const openSettingsSpy = jest
+      .spyOn(Linking, 'openSettings')
+      .mockRejectedValue(new Error('cannot open settings'));
+
+    const { result } = await renderHook(() =>
+      useRaiseToSpeakCalibration({
+        prepareRaiseToSpeak,
+        onCalibrationSuccess,
+      }),
+    );
+
+    await act(async () => {
+      result.current.handleOpenSettings();
+    });
+
+    expect(result.current.setupMessage).toContain('設定を開けませんでした');
+    openSettingsSpy.mockRestore();
+  });
 });

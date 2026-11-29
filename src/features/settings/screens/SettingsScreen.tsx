@@ -552,7 +552,16 @@ export function SettingsScreen() {
 
     resetRaiseToSpeakCalibration();
     setIsRaiseToSpeakIntroOpen(false);
-  }, [isRaiseToSpeakSetupBusy, resetRaiseToSpeakCalibration]);
+    if (settings?.raiseToSpeakEnabled && !settings.raiseToSpeakIntroSeen) {
+      void update({ raiseToSpeakEnabled: false, raiseToSpeakIntroSeen: false });
+    }
+  }, [
+    isRaiseToSpeakSetupBusy,
+    resetRaiseToSpeakCalibration,
+    settings?.raiseToSpeakEnabled,
+    settings?.raiseToSpeakIntroSeen,
+    update,
+  ]);
 
   const handleOpenProPaywall = async () => {
     if (isPurchaseActionPending) return;
@@ -1022,7 +1031,11 @@ export function SettingsScreen() {
       />
       <LegalDocumentModal document={legalDocument} onClose={() => setLegalDocument(null)} />
       <RaiseToSpeakIntroModal
-        visible={Boolean(isRaiseToSpeakIntroOpen || raiseToSpeakCalibrationPhase === 'success')}
+        visible={Boolean(
+          isRaiseToSpeakIntroOpen ||
+          (settings?.raiseToSpeakEnabled && !settings.raiseToSpeakIntroSeen) ||
+          raiseToSpeakCalibrationPhase === 'success',
+        )}
         busy={isRaiseToSpeakSetupBusy}
         phase={raiseToSpeakCalibrationPhase}
         message={raiseToSpeakSetupMessage}

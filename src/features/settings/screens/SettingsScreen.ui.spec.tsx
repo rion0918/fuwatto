@@ -607,6 +607,28 @@ describe('SettingsScreen raise-to-speak setup', () => {
     );
   });
 
+  it('opens intro modal for legacy enabled-without-intro state and resets to off on dismiss', async () => {
+    mockSettingsState = {
+      ...mockSettingsState,
+      raiseToSpeakEnabled: true,
+      raiseToSpeakIntroSeen: false,
+    };
+
+    const view = await render(<SettingsScreen />);
+    await waitFor(() => {
+      expect(view.getByLabelText('左右に傾けて音声入力を使ってみる')).toBeOnTheScreen();
+    });
+
+    await fireEvent.press(view.getByLabelText('今は音声入力を使わない'));
+    await waitFor(() => {
+      expect(mockSettingsUpdate).toHaveBeenCalledWith({
+        raiseToSpeakEnabled: false,
+        raiseToSpeakIntroSeen: false,
+      });
+    });
+    view.unmount();
+  });
+
   it('shows success feedback for one second and then closes the setup', async () => {
     jest.useFakeTimers();
     try {
