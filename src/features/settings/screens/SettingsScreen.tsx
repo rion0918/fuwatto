@@ -821,15 +821,13 @@ export function SettingsScreen() {
                 </Text>
               )}
             </SettingRow>
-            <SettingRow icon="notifications-outline" title="通知" onPress={handleOpenAppSettings}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="通知設定を開く"
-                onPress={() => void handleOpenAppSettings()}
-                hitSlop={4}
-                className="min-h-[48px] flex-row items-center gap-[8px] rounded-[14px]"
-                style={({ pressed }) => [pressed ? styles.timeValueButtonPressed : null]}
-              >
+            <SettingRow
+              icon="notifications-outline"
+              title="通知"
+              accessibilityLabel="通知設定を開く"
+              onPress={handleOpenAppSettings}
+            >
+              <View className="min-h-[48px] flex-row items-center gap-[8px] rounded-[14px]">
                 <View
                   className={
                     isNotificationPermissionGranted
@@ -855,7 +853,7 @@ export function SettingsScreen() {
                   </Text>
                 </View>
                 <Ionicons name="chevron-forward" size={18} color={palette.inkSecondary} />
-              </Pressable>
+              </View>
             </SettingRow>
             {!isNotificationPermissionGranted ? (
               <Pressable
@@ -909,6 +907,7 @@ export function SettingsScreen() {
             <SettingRow
               icon="mic-outline"
               title="左右に傾けて音声入力"
+              separateControl
               onPress={() => void handleRaiseToSpeakEnabledChange(!settings.raiseToSpeakEnabled)}
             >
               {isRaiseToSpeakUpdatePending ? (
@@ -1054,11 +1053,13 @@ export function SettingsScreen() {
               <SettingRow
                 icon="timer-outline"
                 title="通知テストモード"
+                separateControl
                 onPress={() => {
                   setNotificationTestModeEnabled(!isNotificationTestModeEnabled);
                 }}
               >
                 <Switch
+                  accessibilityLabel="通知テストモード"
                   value={isNotificationTestModeEnabled}
                   onValueChange={setNotificationTestModeEnabled}
                   trackColor={{ false: '#CBD5E1', true: palette.mintDeep }}

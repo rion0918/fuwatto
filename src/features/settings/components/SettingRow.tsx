@@ -8,8 +8,10 @@ type SettingRowProps = PropsWithChildren<{
   icon: ComponentProps<typeof Ionicons>['name'];
   title: string;
   caption?: string;
+  accessibilityLabel?: string;
   labelFlex?: number;
   controlFlex?: number;
+  separateControl?: boolean;
   onPress?: () => void;
 }>;
 
@@ -17,8 +19,10 @@ export function SettingRow({
   icon,
   title,
   caption,
+  accessibilityLabel,
   labelFlex,
   controlFlex,
+  separateControl = false,
   onPress,
   children,
 }: SettingRowProps) {
@@ -45,10 +49,34 @@ export function SettingRow({
     </>
   );
 
+  if (onPress && !separateControl) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel}
+        onPress={onPress}
+        hitSlop={4}
+        className="min-h-[58px] flex-row items-center py-[10px]"
+      >
+        <View
+          className="-my-[10px] min-h-[48px] min-w-0 flex-1 flex-row items-center gap-[12px] py-[10px]"
+          style={tapAreaStyle}
+        >
+          {label}
+        </View>
+        <View className="shrink-0 items-end" style={controlStyle}>
+          {children}
+        </View>
+      </Pressable>
+    );
+  }
+
   return (
     <View className="min-h-[58px] flex-row items-center py-[10px]">
       {onPress ? (
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={accessibilityLabel}
           onPress={onPress}
           hitSlop={4}
           className="-my-[10px] min-h-[48px] min-w-0 flex-1 flex-row items-center gap-[12px] py-[10px]"

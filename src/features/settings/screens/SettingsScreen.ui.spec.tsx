@@ -768,3 +768,67 @@ describe('SettingsScreen legal document modal', () => {
     view.unmount();
   });
 });
+
+describe('SettingsScreen SettingRow interactions', () => {
+  it('fires row actions when tapping the right-side value or button role with accessibilityRole="button"', async () => {
+    mockSettingsState = {
+      ...makeSettings(),
+      allDayNotifyTime: '09:00',
+    };
+    const view = await render(<SettingsScreen />);
+
+    const allDayRow = view.getByRole('button', { name: /終日のお知らせ/ });
+    expect(allDayRow.props.accessibilityRole).toBe('button');
+    await fireEvent.press(view.getByText('09:00'));
+    expect(view.getByLabelText('終日のお知らせの時刻を選択')).toBeTruthy();
+
+    const termsRow = view.getByRole('button', { name: /利用規約/ });
+    expect(termsRow.props.accessibilityRole).toBe('button');
+    await fireEvent.press(termsRow);
+    expect(view.getAllByText('利用規約')).toHaveLength(2);
+
+    view.unmount();
+  });
+
+  it('renders a single Pressable for the notification row and opens settings once regardless of tap target', async () => {
+    mockSettingsState = makeSettings();
+    const openSettingsSpy = jest.spyOn(Linking, 'openSettings').mockResolvedValue();
+    const view = await render(<SettingsScreen />);
+
+    expect(view.getAllByRole('button', { name: '通知設定を開く' })).toHaveLength(1);
+
+    await fireEvent.press(view.getByText('通知'));
+    await fireEvent.press(view.getByText('許可済み'));
+
+    await waitFor(() => expect(openSettingsSpy).toHaveBeenCalledTimes(2));
+    view.unmount();
+  });
+
+  it('handles Switch and label presses independently without interfering', async () => {
+    mockSettingsState = {
+      ...makeSettings(),
+      raiseToSpeakEnabled: false,
+      raiseToSpeakIntroSeen: true,
+    };
+    const view = await render(<SettingsScreen />);
+
+    const switchControl = view.getByRole('switch', { name: '左右に傾けて音声入力' });
+    const labelText = view.getByText('左右に傾けて音声入力');
+
+    await fireEvent(switchControl, 'valueChange', true);
+    await waitFor(() =>
+      expect(mockSettingsUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ raiseToSpeakEnabled: true }),
+      ),
+    );
+
+    await fireEvent.press(labelText);
+    await waitFor(() =>
+      expect(mockSettingsUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ raiseToSpeakEnabled: false }),
+      ),
+    );
+
+    view.unmount();
+  });
+});
