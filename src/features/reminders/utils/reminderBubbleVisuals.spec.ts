@@ -65,3 +65,20 @@ test('title length boundaries keep the minimum readable font size', () => {
     assert.ok(dimensions.width / dimensions.height <= 1.15);
   }
 });
+
+test('bubble typography caps font scaling and constrains time to one tail-ellipsized line', () => {
+  const typography = getReminderBubbleTypography(112, 112, 8);
+
+  assert.equal(typography.titleMaxFontSizeMultiplier, 1.2);
+  assert.equal(typography.timeMaxFontSizeMultiplier, 1.2);
+  assert.equal(typography.timeLineCount, 1);
+  assert.equal(typography.timeEllipsizeMode, 'tail');
+});
+
+test('bubble dimensions expand for enlarged font scale on narrow boards while keeping 1.0x unchanged', () => {
+  const normal = getReminderBubbleDimensions(8, 343, 560, undefined, 1);
+  const enlarged = getReminderBubbleDimensions(8, 343, 560, undefined, 1.3);
+
+  assert.equal(normal.height, 112);
+  assert.ok(enlarged.height > normal.height);
+});

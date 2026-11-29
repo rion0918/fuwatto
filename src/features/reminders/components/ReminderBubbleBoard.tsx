@@ -8,7 +8,7 @@ import {
   type ComponentProps,
 } from 'react';
 import type { LayoutChangeEvent, ViewStyle } from 'react-native';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { PixelRatio, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -138,6 +138,8 @@ function getBubbleDimensions(reminder: Reminder, boardSize: BoardSize): BubbleDi
     getReminderTitleVisualLength(reminder.title),
     boardSize.width,
     boardSize.height,
+    undefined,
+    PixelRatio.getFontScale(),
   );
 }
 

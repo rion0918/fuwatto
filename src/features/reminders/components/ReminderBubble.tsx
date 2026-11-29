@@ -405,6 +405,7 @@ export const ReminderBubble = memo(function ReminderBubble({
             adjustsFontSizeToFit={false}
             ellipsizeMode={typography.titleEllipsizeMode}
             lineBreakStrategyIOS="push-out"
+            maxFontSizeMultiplier={typography.titleMaxFontSizeMultiplier}
             minimumFontScale={1}
             numberOfLines={typography.titleLineCount}
             onTextLayout={onTitleLayout}
@@ -421,9 +422,11 @@ export const ReminderBubble = memo(function ReminderBubble({
           </Text>
           <Text
             adjustsFontSizeToFit={false}
+            ellipsizeMode={typography.timeEllipsizeMode}
             lineBreakStrategyIOS="push-out"
-            ellipsizeMode="clip"
+            maxFontSizeMultiplier={typography.timeMaxFontSizeMultiplier}
             minimumFontScale={1}
+            numberOfLines={typography.timeLineCount}
             textBreakStrategy="balanced"
             style={[
               styles.time,

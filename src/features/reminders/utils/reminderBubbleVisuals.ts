@@ -1,11 +1,17 @@
+export const MAX_BUBBLE_FONT_SCALE = 1.2;
+
 export type ReminderBubbleTypography = {
   titleFontSize: number;
   titleLineCount: number;
   titleLineHeight: number;
   titleMinFontScale: number;
+  titleMaxFontSizeMultiplier: number;
   titleAdjustsFontSizeToFit: boolean;
   titleEllipsizeMode: 'tail';
   timeFontSize: number;
+  timeLineCount: number;
+  timeMaxFontSizeMultiplier: number;
+  timeEllipsizeMode: 'tail';
   timeMarginTop: number;
   bubblePadding: number;
 };
@@ -42,16 +48,18 @@ export function getReminderBubbleDimensions(
   boardWidth: number,
   boardHeight: number,
   measuredTitleHeight?: number,
+  fontScale = 1,
 ): ReminderBubbleDimensions {
   const bucket = getTitleBucket(titleVisualLength);
   const baseSize =
     bucket === 'short' ? 96 : bucket === 'medium' ? 112 : bucket === 'long' ? 128 : 148;
   const titleFontSize = bucket === 'short' ? 20 : bucket === 'medium' ? 18 : 16;
   const titleLineHeight = titleFontSize + 4;
-  const titleLineCount =
-    bucket === 'short' ? 1 : bucket === 'medium' ? 2 : bucket === 'long' ? 4 : 5;
-  const measuredTextHeight = measuredTitleHeight ?? titleLineHeight * titleLineCount;
-  const contentHeight = measuredTextHeight + 36 + 6 + 20;
+  const titleLineCount = bucket === 'short' ? 1 : 2;
+  const effectiveFontScale = clamp(fontScale, 1, MAX_BUBBLE_FONT_SCALE);
+  const measuredTextHeight =
+    measuredTitleHeight ?? titleLineHeight * titleLineCount * effectiveFontScale;
+  const contentHeight = measuredTextHeight + 36 + 6 + 20 * effectiveFontScale;
   const edgeClearance = Math.min(boardWidth, boardHeight) * 0.055;
   const height = Math.round(
     clamp(
@@ -96,9 +104,13 @@ export function getReminderBubbleTypography(
     titleLineCount,
     titleLineHeight: titleFontSize + 4,
     titleMinFontScale: 1,
+    titleMaxFontSizeMultiplier: MAX_BUBBLE_FONT_SCALE,
     titleAdjustsFontSizeToFit: false,
     titleEllipsizeMode: 'tail',
     timeFontSize,
+    timeLineCount: 1,
+    timeMaxFontSizeMultiplier: MAX_BUBBLE_FONT_SCALE,
+    timeEllipsizeMode: 'tail',
     timeMarginTop: 6,
     bubblePadding: Math.round(baseBubblePadding),
   };
