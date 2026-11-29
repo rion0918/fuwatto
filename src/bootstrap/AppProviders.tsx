@@ -33,34 +33,62 @@ export function AppProviders({ children }: PropsWithChildren) {
 
   useEffect(() => {
     let wasBackgrounded = false;
+    let isDisposed = false;
+    let isForeground = false;
+    let resumeSequence = 0;
+    let resumeSyncQueue: Promise<void> = Promise.resolve();
+
     const subscription = AppState.addEventListener('change', (state) => {
       const isActive = state === 'active';
       if (state === 'background') wasBackgrounded = true;
       if (!isActive) {
+        isForeground = false;
+        resumeSequence += 1;
         focusManager.setFocused(false);
         return;
       }
 
+      isForeground = true;
       if (wasBackgrounded) {
         appServices.analytics.captureAppActive({ source: 'resume' });
         wasBackgrounded = false;
       }
 
-      const cleanupTask = appServices.reminders.cleanup();
-      void cleanupTask
-        .catch((error) => {
+      const sequence = ++resumeSequence;
+      const runResumeSync = async () => {
+        if (isDisposed || !isForeground || sequence !== resumeSequence) return;
+        try {
+          await appServices.reminders.cleanup();
+        } catch (error) {
           console.warn('Failed to clean up expired reminders after app resume', error);
-        })
-        .finally(() => {
-          focusManager.setFocused(true);
-          void queryClient.invalidateQueries({ queryKey: activeRemindersQueryKey });
-          void queryClient.invalidateQueries({ queryKey: departureNoticesQueryKey });
-        });
-      void appServices.reminders.retryPendingNotifications().catch((error) => {
-        console.warn('Failed to retry pending reminder notifications after app resume', error);
-      });
+        }
+
+        if (isDisposed || !isForeground || sequence !== resumeSequence) return;
+        try {
+          await appServices.reminders.migrateLegacyNotificationChannels();
+        } catch (error) {
+          console.warn('Failed to migrate legacy notification channels after app resume', error);
+        }
+
+        if (isDisposed || !isForeground || sequence !== resumeSequence) return;
+        try {
+          await appServices.reminders.retryPendingNotifications();
+        } catch (error) {
+          console.warn('Failed to retry pending reminder notifications after app resume', error);
+        }
+
+        if (isDisposed || !isForeground || sequence !== resumeSequence) return;
+        focusManager.setFocused(true);
+        void queryClient.invalidateQueries({ queryKey: activeRemindersQueryKey });
+        void queryClient.invalidateQueries({ queryKey: departureNoticesQueryKey });
+      };
+
+      resumeSyncQueue = resumeSyncQueue.then(runResumeSync, runResumeSync);
     });
-    return () => subscription.remove();
+    return () => {
+      isDisposed = true;
+      subscription.remove();
+    };
   }, [queryClient]);
 
   return (
