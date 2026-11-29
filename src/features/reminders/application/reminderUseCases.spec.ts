@@ -1455,7 +1455,7 @@ test('past all-day notification times are skipped and are not left pending for r
     id: 'all-day-reminder',
     allDay: true,
     targetAt: new Date(2030, 0, 1, 0).toISOString(),
-    targetNotifyAt: new Date(2030, 0, 1, 9).toISOString(),
+    targetNotifyAt: new Date(2030, 0, 1, 11).toISOString(),
     targetNotificationId: 'old-target',
     previousNotifyAt: new Date(2029, 11, 31, 20).toISOString(),
     previousNotificationId: 'previous',
@@ -1482,6 +1482,44 @@ test('past all-day notification times are skipped and are not left pending for r
 
   const retryResult = await useCases.retryPendingNotifications(new Date(2030, 0, 1, 10));
   assert.deepEqual(retryResult, { scheduled: 0, remaining: 0 });
+});
+
+test('updateAllDayNotifyTime rejects invalid time format before updating settings', async () => {
+  const events: string[] = [];
+  const dependencies = makeDependencies(events);
+  const useCases = createReminderUseCases(dependencies);
+
+  await assert.rejects(() =>
+    useCases.updateAllDayNotifyTime('99:99', {
+      now: new Date(2030, 0, 1, 10),
+    }),
+  );
+  assert.deepEqual(events, []);
+});
+
+test('updateAllDayNotifyTime does not count already-past all-day reminder in skippedPastCount', async () => {
+  const events: string[] = [];
+  const dependencies = makeDependencies(events);
+  let current: Reminder = {
+    ...reminder,
+    id: 'all-day-already-past',
+    allDay: true,
+    targetAt: new Date(2030, 0, 1, 23, 59, 59, 999).toISOString(),
+    targetNotifyAt: new Date(2030, 0, 1, 9, 0).toISOString(),
+    targetNotificationId: null,
+  };
+  dependencies.reminders.listActive = async () => [current];
+  dependencies.reminders.updateTargetSchedule = async (_id, update) => {
+    current = { ...current, ...update };
+    return current;
+  };
+
+  const useCases = createReminderUseCases(dependencies);
+  const updateResult = await useCases.updateAllDayNotifyTime('08:00', {
+    now: new Date(2030, 0, 1, 10),
+  });
+  assert.equal(updateResult.skippedPastCount, 0);
+  assert.equal(updateResult.failedReminderCount, 0);
 });
 
 test('cleanup retains expired reminders even when legacy auto-delete is enabled', async () => {

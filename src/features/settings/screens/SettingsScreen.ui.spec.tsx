@@ -20,6 +20,7 @@ const mockEvents: string[] = [];
 let mockSettingsState: AppSettings;
 let mockSettingsLoading = false;
 let mockPreviousTimePending = false;
+let mockAllDayTimePending = false;
 let mockProAccessState: 'free' | 'pro' | 'unavailable' = 'unavailable';
 const mockRestoreProPurchase = jest.fn(async () => 'no-purchase' as const);
 let mockCalibrationDeferred: Promise<void> | null = null;
@@ -123,6 +124,7 @@ jest.mock('../presentation/useAppSettingsQuery', () => {
         updatePreviousNotifyTime: mockPreviousTimeUpdate,
         retryPendingNotifications: jest.fn(async () => ({ scheduled: 0, remaining: 0 })),
         isUpdatingPreviousNotifyTime: mockPreviousTimePending,
+        isUpdatingAllDayNotifyTime: mockAllDayTimePending,
       };
     },
   };
@@ -215,6 +217,7 @@ describe('SettingsScreen raise-to-speak setup', () => {
     mockSettingsState = makeSettings();
     mockSettingsLoading = false;
     mockPreviousTimePending = false;
+    mockAllDayTimePending = false;
     mockResolveCalibration = null;
     mockRejectCalibration = null;
     mockCalibrationDeferred = new Promise<void>((resolve) => {
@@ -271,6 +274,58 @@ describe('SettingsScreen raise-to-speak setup', () => {
     expect(view.getByLabelText('前日のお知らせの時刻を変更')).toBeDisabled();
     await fireEvent.press(view.getByLabelText('前日のお知らせの時刻を変更'));
     expect(view.queryByLabelText('前日のお知らせの時刻を選択')).toBeNull();
+    view.unmount();
+  });
+
+  it('shows pending state and prevents reopening the all-day-time picker while saving', async () => {
+    mockAllDayTimePending = true;
+    const view = await render(<SettingsScreen />);
+    expect(view.getByText('保存中...')).toBeOnTheScreen();
+    await fireEvent.press(view.getByText('終日のお知らせ'));
+    expect(view.queryByLabelText('終日のお知らせの時刻を選択')).toBeNull();
+    view.unmount();
+  });
+
+  it('alerts when saving a quick-add preset time fails', async () => {
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    mockSettingsUpdate.mockImplementationOnce(() => {
+      throw new Error('save failed');
+    });
+
+    const view = await render(<SettingsScreen />);
+    await fireEvent.press(view.getByLabelText('朝の時刻を変更'));
+    await fireEvent.press(view.getByLabelText('朝の時刻を選択'));
+
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenCalledWith(
+        '時刻を保存できませんでした',
+        '時間をおいてもう一度お試しください。',
+      ),
+    );
+    alertSpy.mockRestore();
+    warnSpy.mockRestore();
+    view.unmount();
+  });
+
+  it('alerts when saving a theme fails', async () => {
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    mockSettingsUpdate.mockImplementationOnce(() => {
+      throw new Error('theme save failed');
+    });
+
+    const view = await render(<SettingsScreen />);
+    await fireEvent.press(view.getByLabelText('ブリーズテーマを選択'));
+
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenCalledWith(
+        'テーマを変更できませんでした',
+        '時間をおいてもう一度お試しください。',
+      ),
+    );
+    alertSpy.mockRestore();
+    warnSpy.mockRestore();
     view.unmount();
   });
 
@@ -576,6 +631,7 @@ describe('SettingsScreen legal document modal', () => {
     mockSettingsState = makeSettings();
     mockSettingsLoading = false;
     mockPreviousTimePending = false;
+    mockAllDayTimePending = false;
   });
 
   afterEach(() => {

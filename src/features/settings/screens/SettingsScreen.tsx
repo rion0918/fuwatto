@@ -256,6 +256,7 @@ export function SettingsScreen() {
     updateAnalyticsConsent,
     updatePreviousNotifyTime,
     isUpdatingPreviousNotifyTime,
+    isUpdatingAllDayNotifyTime,
     updateAllDayNotifyTime,
     retryPendingNotifications,
   } = useAppSettings();
@@ -292,6 +293,7 @@ export function SettingsScreen() {
   const [raiseToSpeakSetupMessage, setRaiseToSpeakSetupMessage] = useState<string | null>(null);
   const [legalDocument, setLegalDocument] = useState<LegalDocument | null>(null);
   const isPreviousTimeUpdateRequestedRef = useRef(false);
+  const isAllDayTimeUpdateRequestedRef = useRef(false);
   const isNativePurchasePlatform = Platform.OS === 'android' || Platform.OS === 'ios';
   const refreshNotificationPermissionStatus = useCallback(async () => {
     const permission = await getNotificationPermissionStatus();
@@ -394,7 +396,16 @@ export function SettingsScreen() {
   };
 
   const saveAllDayTime = async (value: string) => {
+    if (
+      isUpdatingAllDayNotifyTime ||
+      isAllDayTimeUpdateRequestedRef.current ||
+      value === allDayTime
+    ) {
+      return;
+    }
+
     const currentValue = allDayTime;
+    isAllDayTimeUpdateRequestedRef.current = true;
     setAllDayTime(value);
     try {
       const result = await updateAllDayNotifyTime(value);
@@ -417,6 +428,8 @@ export function SettingsScreen() {
       console.warn('Failed to update all-day notification time', error);
       setAllDayTime(currentValue);
       Alert.alert('時刻を変更できませんでした', '時間をおいてもう一度お試しください。');
+    } finally {
+      isAllDayTimeUpdateRequestedRef.current = false;
     }
   };
 
@@ -438,11 +451,21 @@ export function SettingsScreen() {
       return;
     }
 
-    await update({ [key]: value });
+    try {
+      await update({ [key]: value });
+    } catch (error) {
+      console.warn('Failed to update quick-add preset time', error);
+      Alert.alert('時刻を保存できませんでした', '時間をおいてもう一度お試しください。');
+    }
   };
 
   const saveTheme = async (theme: AppTheme) => {
-    await update({ theme });
+    try {
+      await update({ theme });
+    } catch (error) {
+      console.warn('Failed to update theme', error);
+      Alert.alert('テーマを変更できませんでした', '時間をおいてもう一度お試しください。');
+    }
   };
 
   const handleRequestNotificationPermission = async () => {
@@ -785,11 +808,22 @@ export function SettingsScreen() {
             <SettingRow
               icon="sunny-outline"
               title="終日のお知らせ"
-              onPress={() => setIsAllDayTimePickerOpen(true)}
+              onPress={
+                isUpdatingAllDayNotifyTime ? undefined : () => setIsAllDayTimePickerOpen(true)
+              }
             >
-              <Text className="text-[15px] font-bold text-app-ink" style={styles.tabularNums}>
-                {allDayTime}
-              </Text>
+              {isUpdatingAllDayNotifyTime ? (
+                <View className="flex-row items-center gap-[6px]">
+                  <ActivityIndicator size="small" color={palette.ink} />
+                  <Text className="text-[13px] font-semibold text-app-ink-secondary">
+                    保存中...
+                  </Text>
+                </View>
+              ) : (
+                <Text className="text-[15px] font-bold text-app-ink" style={styles.tabularNums}>
+                  {allDayTime}
+                </Text>
+              )}
             </SettingRow>
             <SettingRow icon="notifications-outline" title="通知" onPress={handleOpenAppSettings}>
               <Pressable
