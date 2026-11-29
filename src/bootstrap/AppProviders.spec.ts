@@ -8,13 +8,13 @@ import {
 
 const source = readSource(import.meta.url, './AppProviders.tsx');
 
-test('app resume cleans expired reminders before refreshing and retries pending notifications', () => {
+test('app resume cleans expired reminders, migrates legacy channels, retries pending notifications, and refreshes caches in order', () => {
   assertSourceIncludes(source, [
     /AppState\.addEventListener\('change'/,
     /state === 'active'/,
-    /appServices\.reminders[\s\S]*\.cleanup\(\)[\s\S]*focusManager\.setFocused\(true\)[\s\S]*invalidateQueries\(\{ queryKey: activeRemindersQueryKey \}\)/,
-    /appServices\.reminders\.retryPendingNotifications\(\)/,
+    /appServices\.reminders\.cleanup\(\)[\s\S]*appServices\.reminders\.migrateLegacyNotificationChannels\(\)[\s\S]*appServices\.reminders\.retryPendingNotifications\(\)[\s\S]*focusManager\.setFocused\(true\)[\s\S]*invalidateQueries\(\{ queryKey: activeRemindersQueryKey \}\)[\s\S]*invalidateQueries\(\{ queryKey: departureNoticesQueryKey \}\)/,
     /Failed to clean up expired reminders after app resume/,
+    /Failed to migrate legacy notification channels after app resume/,
     /Failed to retry pending reminder notifications after app resume/,
   ]);
 });
