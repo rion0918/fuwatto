@@ -578,6 +578,7 @@ test('store listing draft documents privacy and platform release notes', () => {
   assert.match(storeDraft, /App Store後追い/);
   assert.match(storeDraft, /Android Widgetを初回Androidリリースの正式機能/);
   assert.doesNotMatch(storeDraft, /Widgetは別タスク/);
+  assert.doesNotMatch(storeDraft, /一覧や検索|検索・一覧|一覧・検索|,検索,/);
   assert.match(storeDraft, /Google Play Data safety 下書き/);
   assert.match(storeDraft, /Device or other IDs、App interactions、Purchase history/);
   assert.match(storeDraft, /削除リクエスト手段: なし/);

@@ -11,7 +11,7 @@
 - RevenueCat Offering: `default`
 - RevenueCat Package: `$rc_lifetime`
 
-テーマ、時刻設定、検索、一覧、通知、Android Widgetは無料機能のままにする。将来のPro機能をすべて含むという表現は使用しない。
+テーマ、時刻設定、一覧、通知、Android Widgetは無料機能のままにする。将来のPro機能をすべて含むという表現は使用しない。
 
 ## RevenueCat Project
 
