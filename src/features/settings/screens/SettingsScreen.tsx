@@ -525,9 +525,12 @@ export function SettingsScreen() {
 
   const {
     isBusy: isRaiseToSpeakSetupBusy,
+    setIsBusy: setIsRaiseToSpeakSetupBusy,
     phase: raiseToSpeakCalibrationPhase,
     setupMessage: raiseToSpeakSetupMessage,
+    setSetupMessage: setRaiseToSpeakSetupMessage,
     setupFailureReason: raiseToSpeakSetupFailureReason,
+    setSetupFailureReason: setRaiseToSpeakSetupFailureReason,
     permissionCanAskAgain: raiseToSpeakPermissionCanAskAgain,
     sensorStatus: raiseToSpeakSensorStatus,
     sensorFailureReason: raiseToSpeakSensorFailureReason,
@@ -547,17 +550,32 @@ export function SettingsScreen() {
     },
   });
 
-  const handleDismissRaiseToSpeakIntro = useCallback(() => {
+  const handleDismissRaiseToSpeakIntro = useCallback(async () => {
     if (isRaiseToSpeakSetupBusy) return;
+
+    if (settings?.raiseToSpeakEnabled && !settings.raiseToSpeakIntroSeen) {
+      setIsRaiseToSpeakSetupBusy(true);
+      try {
+        await update({ raiseToSpeakEnabled: false, raiseToSpeakIntroSeen: false });
+        resetRaiseToSpeakCalibration();
+        setIsRaiseToSpeakIntroOpen(false);
+      } catch {
+        setRaiseToSpeakSetupFailureReason('save-failed');
+        setRaiseToSpeakSetupMessage('設定を保存できませんでした。もう一度お試しください。');
+      } finally {
+        setIsRaiseToSpeakSetupBusy(false);
+      }
+      return;
+    }
 
     resetRaiseToSpeakCalibration();
     setIsRaiseToSpeakIntroOpen(false);
-    if (settings?.raiseToSpeakEnabled && !settings.raiseToSpeakIntroSeen) {
-      void update({ raiseToSpeakEnabled: false, raiseToSpeakIntroSeen: false });
-    }
   }, [
     isRaiseToSpeakSetupBusy,
     resetRaiseToSpeakCalibration,
+    setIsRaiseToSpeakSetupBusy,
+    setRaiseToSpeakSetupFailureReason,
+    setRaiseToSpeakSetupMessage,
     settings?.raiseToSpeakEnabled,
     settings?.raiseToSpeakIntroSeen,
     update,
@@ -1045,7 +1063,7 @@ export function SettingsScreen() {
         sensorFailureReason={raiseToSpeakSensorFailureReason}
         tiltProgress={raiseToSpeakTiltProgress}
         onEnable={() => void handlePrepareRaiseToSpeak()}
-        onDismiss={handleDismissRaiseToSpeakIntro}
+        onDismiss={() => void handleDismissRaiseToSpeakIntro()}
         onOpenSettings={handleOpenRaiseToSpeakSettings}
         onRetry={retryRaiseToSpeakSensor}
         onSuccessComplete={() => {

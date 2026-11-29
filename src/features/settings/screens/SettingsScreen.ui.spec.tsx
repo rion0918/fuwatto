@@ -629,6 +629,31 @@ describe('SettingsScreen raise-to-speak setup', () => {
     view.unmount();
   });
 
+  it('keeps intro modal open with error message when resetting legacy state on dismiss fails', async () => {
+    mockSettingsState = {
+      ...mockSettingsState,
+      raiseToSpeakEnabled: true,
+      raiseToSpeakIntroSeen: false,
+    };
+    mockSettingsUpdate.mockImplementationOnce(() => {
+      throw new Error('save failed');
+    });
+
+    const view = await render(<SettingsScreen />);
+    await waitFor(() => {
+      expect(view.getByLabelText('左右に傾けて音声入力を使ってみる')).toBeOnTheScreen();
+    });
+
+    await fireEvent.press(view.getByLabelText('今は音声入力を使わない'));
+    await waitFor(() => {
+      expect(
+        view.getByText('設定を保存できませんでした。もう一度お試しください。'),
+      ).toBeOnTheScreen();
+      expect(view.getByLabelText('左右に傾けて音声入力を使ってみる')).toBeOnTheScreen();
+    });
+    view.unmount();
+  });
+
   it('shows success feedback for one second and then closes the setup', async () => {
     jest.useFakeTimers();
     try {

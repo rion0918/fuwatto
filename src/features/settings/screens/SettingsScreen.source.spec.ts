@@ -185,7 +185,7 @@ test('settings shows the side-tilt voice intro on the first enable before prepar
     /onOpenSettings=\{handleOpenRaiseToSpeakSettings\}/,
     /visible=\{Boolean\(\s*isRaiseToSpeakIntroOpen \|\|[\s\S]*?raiseToSpeakCalibrationPhase === 'success'/,
     /onEnable=\{\(\) => void handlePrepareRaiseToSpeak\(\)\}/,
-    /onDismiss=\{handleDismissRaiseToSpeakIntro\}/,
+    /onDismiss=\{\(\) => void handleDismissRaiseToSpeakIntro\(\)\}/,
     /completeRaiseToSpeakSuccess\(\);/,
   ]);
   assert.doesNotMatch(source, /音声は端末内で処理し、録音を保存しません/);
