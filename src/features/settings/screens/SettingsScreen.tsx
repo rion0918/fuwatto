@@ -890,7 +890,7 @@ export function SettingsScreen() {
                   ) : null}
                 </Pressable>
               )}
-              {!isProAccessLoading && proAccessState === 'free' ? (
+              {!isProAccessLoading && proAccessState !== 'pro' ? (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="購入済みの方はこちら（購入を復元）"
