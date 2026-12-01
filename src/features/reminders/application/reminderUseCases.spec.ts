@@ -3235,6 +3235,264 @@ test('deleteMany keeps clearing other cancelled notification ids and rethrows ca
   assert.deepEqual(events, ['update-ids:reminder-a', 'update-ids:reminder-b']);
 });
 
+test('retryPendingNotifications recovers future notifications missing from OS even when bulk delete DB cleanup failed, without duplicating OS-scheduled or expired notifications', async () => {
+  const events: string[] = [];
+  const dependencies = makeDependencies(events);
+  const now = new Date(2030, 0, 2, 21, 0, 0);
+  const store = new Map<string, Reminder>([
+    [
+      'reminder-a',
+      {
+        ...reminder,
+        id: 'reminder-a',
+        title: 'Future A (DB cleanup fails)',
+        targetAt: new Date(2030, 0, 4, 8, 0, 0).toISOString(),
+        previousNotifyAt: new Date(2030, 0, 3, 20, 0, 0).toISOString(),
+        targetNotifyAt: new Date(2030, 0, 4, 8, 0, 0).toISOString(),
+        expiresAt: new Date(2030, 0, 4, 8, 0, 0).toISOString(),
+        previousNotificationId: 'prev-a',
+        targetNotificationId: 'target-a',
+      },
+    ],
+    [
+      'reminder-past-prev',
+      {
+        ...reminder,
+        id: 'reminder-past-prev',
+        title: 'Past previous, future target (DB cleanup fails)',
+        targetAt: new Date(2030, 0, 3, 8, 0, 0).toISOString(),
+        previousNotifyAt: new Date(2030, 0, 2, 20, 0, 0).toISOString(),
+        targetNotifyAt: new Date(2030, 0, 3, 8, 0, 0).toISOString(),
+        expiresAt: new Date(2030, 0, 3, 8, 0, 0).toISOString(),
+        previousNotificationId: 'prev-past',
+        targetNotificationId: 'target-keep-in-os',
+      },
+    ],
+    [
+      'reminder-b',
+      {
+        ...reminder,
+        id: 'reminder-b',
+        title: 'Future B (cancel fails, stays in OS)',
+        targetAt: new Date(2030, 0, 5, 8, 0, 0).toISOString(),
+        previousNotifyAt: new Date(2030, 0, 4, 20, 0, 0).toISOString(),
+        targetNotifyAt: new Date(2030, 0, 5, 8, 0, 0).toISOString(),
+        expiresAt: new Date(2030, 0, 5, 8, 0, 0).toISOString(),
+        previousNotificationId: 'prev-b',
+        targetNotificationId: 'target-b',
+      },
+    ],
+  ]);
+
+  const osScheduledIds = new Set<string>([
+    'prev-a',
+    'target-a',
+    'prev-past',
+    'target-keep-in-os',
+    'prev-b',
+    'target-b',
+  ]);
+  let permissionGranted = false;
+  let nextScheduledId = 0;
+
+  dependencies.reminders.getById = async (id) => {
+    const found = store.get(id);
+    return found ? { ...found } : null;
+  };
+  dependencies.reminders.listActive = async (referenceNow = now) =>
+    [...store.values()]
+      .filter(
+        (item) =>
+          item.status === 'active' && new Date(item.expiresAt).getTime() > referenceNow.getTime(),
+      )
+      .map((item) => ({ ...item }));
+  dependencies.reminders.updateNotificationIds = async () => {
+    throw new Error('database busy');
+  };
+  dependencies.reminders.updateTargetSchedule = async (id, update) => {
+    const current = store.get(id);
+    if (!current) return null;
+    const updated = { ...current, ...update };
+    store.set(id, updated);
+    events.push(`update-target:${id}:${update.targetNotificationId ?? 'null'}`);
+    return { ...updated };
+  };
+  dependencies.reminders.updatePreviousSchedule = async (id, update) => {
+    const current = store.get(id);
+    if (!current) return null;
+    const updated = { ...current, ...update };
+    store.set(id, updated);
+    events.push(`update-previous:${id}:${update.previousNotificationId ?? 'null'}`);
+    return { ...updated };
+  };
+  dependencies.notifications.cancelOne = async (notificationId) => {
+    if (
+      notificationId === 'target-keep-in-os' ||
+      notificationId === 'prev-b' ||
+      notificationId === 'target-b'
+    ) {
+      throw new Error(`cancel failed: ${notificationId}`);
+    }
+    if (notificationId) {
+      osScheduledIds.delete(notificationId);
+    }
+  };
+  dependencies.notifications.getScheduledNotificationIds = async () => new Set(osScheduledIds);
+  dependencies.notifications.scheduleTarget = async (candidate, options) => {
+    events.push(`schedule-target:${candidate.id}:${options.permissionMode ?? 'undefined'}`);
+    if (!permissionGranted) {
+      return {
+        status: 'not-scheduled',
+        reason: 'notification-permission-denied',
+        notificationId: null,
+      };
+    }
+    nextScheduledId += 1;
+    const notificationId = `recovered-target-${nextScheduledId}`;
+    osScheduledIds.add(notificationId);
+    return { status: 'scheduled', notificationId };
+  };
+  dependencies.notifications.schedulePrevious = async (candidate, options) => {
+    events.push(`schedule-previous:${candidate.id}:${options.permissionMode ?? 'undefined'}`);
+    if (!permissionGranted) {
+      return {
+        status: 'not-scheduled',
+        reason: 'notification-permission-denied',
+        notificationId: null,
+      };
+    }
+    nextScheduledId += 1;
+    const notificationId = `recovered-prev-${nextScheduledId}`;
+    osScheduledIds.add(notificationId);
+    return { status: 'scheduled', notificationId };
+  };
+
+  const useCases = createReminderUseCases(dependencies);
+  await assert.rejects(
+    useCases.deleteMany(['reminder-a', 'reminder-past-prev', 'reminder-b']),
+    /cancel failed/,
+  );
+
+  // DB still holds stale IDs because updateNotificationIds threw database busy,
+  // while OS no longer has prev-a, target-a, prev-past.
+  assert.equal(store.get('reminder-a')?.previousNotificationId, 'prev-a');
+  assert.equal(store.get('reminder-a')?.targetNotificationId, 'target-a');
+  assert.deepEqual([...osScheduledIds].sort(), ['prev-b', 'target-b', 'target-keep-in-os']);
+
+  // First retry while permission is denied: checks permission, clears stale future IDs to null,
+  // never touches OS-present IDs or expired prev-past.
+  events.length = 0;
+  const deniedRetry = await useCases.retryPendingNotifications(now);
+  assert.deepEqual(deniedRetry, { scheduled: 0, remaining: 2 });
+  assert.deepEqual(events, [
+    'schedule-target:reminder-a:check-only',
+    'update-target:reminder-a:null',
+    'schedule-previous:reminder-a:check-only',
+    'update-previous:reminder-a:null',
+  ]);
+  assert.equal(store.get('reminder-a')?.targetNotificationId, null);
+  assert.equal(store.get('reminder-a')?.previousNotificationId, null);
+  assert.equal(store.get('reminder-b')?.previousNotificationId, 'prev-b');
+  assert.equal(store.get('reminder-b')?.targetNotificationId, 'target-b');
+  assert.equal(store.get('reminder-past-prev')?.targetNotificationId, 'target-keep-in-os');
+
+  // Second retry after permission is granted: recovers only reminder-a's future notifications.
+  events.length = 0;
+  permissionGranted = true;
+  const recoveredRetry = await useCases.retryPendingNotifications(now);
+  assert.deepEqual(recoveredRetry, { scheduled: 2, remaining: 0 });
+  assert.deepEqual(events, [
+    'schedule-target:reminder-a:check-only',
+    'update-target:reminder-a:recovered-target-1',
+    'schedule-previous:reminder-a:check-only',
+    'update-previous:reminder-a:recovered-prev-2',
+  ]);
+  assert.equal(store.get('reminder-a')?.targetNotificationId, 'recovered-target-1');
+  assert.equal(store.get('reminder-a')?.previousNotificationId, 'recovered-prev-2');
+  assert.equal(store.get('reminder-b')?.previousNotificationId, 'prev-b');
+  assert.equal(store.get('reminder-b')?.targetNotificationId, 'target-b');
+  assert.equal(store.get('reminder-past-prev')?.targetNotificationId, 'target-keep-in-os');
+
+  // Subsequent retry is a no-op with zero duplicate schedules.
+  events.length = 0;
+  assert.deepEqual(await useCases.retryPendingNotifications(now), { scheduled: 0, remaining: 0 });
+  assert.deepEqual(events, []);
+});
+
+test('retryPendingNotifications safely falls back when getScheduledNotificationIds fails', async () => {
+  const events: string[] = [];
+  const dependencies = makeDependencies(events);
+  const now = new Date(2030, 0, 2, 10, 0, 0);
+  const store = new Map<string, Reminder>([
+    [
+      'reminder-null',
+      {
+        ...reminder,
+        id: 'reminder-null',
+        targetAt: new Date(2030, 0, 4, 8, 0, 0).toISOString(),
+        previousNotifyAt: new Date(2030, 0, 3, 20, 0, 0).toISOString(),
+        targetNotifyAt: new Date(2030, 0, 4, 8, 0, 0).toISOString(),
+        expiresAt: new Date(2030, 0, 4, 8, 0, 0).toISOString(),
+        previousNotificationId: null,
+        targetNotificationId: null,
+      },
+    ],
+    [
+      'reminder-existing',
+      {
+        ...reminder,
+        id: 'reminder-existing',
+        targetAt: new Date(2030, 0, 5, 8, 0, 0).toISOString(),
+        previousNotifyAt: new Date(2030, 0, 4, 20, 0, 0).toISOString(),
+        targetNotifyAt: new Date(2030, 0, 5, 8, 0, 0).toISOString(),
+        expiresAt: new Date(2030, 0, 5, 8, 0, 0).toISOString(),
+        previousNotificationId: 'existing-prev',
+        targetNotificationId: 'existing-target',
+      },
+    ],
+  ]);
+
+  dependencies.reminders.listActive = async () => [...store.values()].map((item) => ({ ...item }));
+  dependencies.reminders.updateTargetSchedule = async (id, update) => {
+    const current = store.get(id);
+    if (!current) return null;
+    const updated = { ...current, ...update };
+    store.set(id, updated);
+    events.push(`update-target:${id}:${update.targetNotificationId ?? 'null'}`);
+    return { ...updated };
+  };
+  dependencies.reminders.updatePreviousSchedule = async (id, update) => {
+    const current = store.get(id);
+    if (!current) return null;
+    const updated = { ...current, ...update };
+    store.set(id, updated);
+    events.push(`update-previous:${id}:${update.previousNotificationId ?? 'null'}`);
+    return { ...updated };
+  };
+  dependencies.notifications.getScheduledNotificationIds = async () => {
+    throw new Error('native inspect unavailable');
+  };
+  dependencies.notifications.scheduleTarget = async (candidate) => {
+    events.push(`schedule-target:${candidate.id}`);
+    return { status: 'scheduled', notificationId: 'new-target' };
+  };
+  dependencies.notifications.schedulePrevious = async (candidate) => {
+    events.push(`schedule-previous:${candidate.id}`);
+    return { status: 'scheduled', notificationId: 'new-prev' };
+  };
+
+  const result = await createReminderUseCases(dependencies).retryPendingNotifications(now);
+  assert.deepEqual(result, { scheduled: 2, remaining: 0 });
+  assert.deepEqual(events, [
+    'schedule-target:reminder-null',
+    'update-target:reminder-null:new-target',
+    'schedule-previous:reminder-null',
+    'update-previous:reminder-null:new-prev',
+  ]);
+  assert.equal(store.get('reminder-existing')?.previousNotificationId, 'existing-prev');
+  assert.equal(store.get('reminder-existing')?.targetNotificationId, 'existing-target');
+});
+
 test('create rejects past target times', async () => {
   const dependencies = makeDependencies([]);
   const useCases = createReminderUseCases(dependencies);

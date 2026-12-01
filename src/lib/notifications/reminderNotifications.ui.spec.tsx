@@ -62,6 +62,7 @@ const {
   deleteLegacyAndroidNotificationChannels,
   extractReminderIdFromNotificationResponse,
   getLegacyScheduledNotificationIds,
+  getScheduledNotificationIds,
   schedulePreviousReminderNotification,
   scheduleReminderNotifications,
   scheduleTargetReminderNotification,
@@ -289,18 +290,40 @@ describe('reminderNotifications', () => {
     });
 
     let settled = false;
-    const promise = cancelReminderNotifications(reminder).finally(() => {
-      settled = true;
-    });
+    let rejection: unknown = null;
+    const promise = cancelReminderNotifications(reminder).then(
+      () => {
+        settled = true;
+      },
+      (error) => {
+        settled = true;
+        rejection = error;
+      },
+    );
 
-    await Promise.resolve();
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(settled).toBe(false);
+    expect(rejection).toBeNull();
 
     resolveTargetCancel();
-    await expect(promise).rejects.toThrow('prev cancel failed');
+    await promise;
+    expect(settled).toBe(true);
     expect(targetSettled).toBe(true);
+    expect(rejection).toBeInstanceOf(Error);
+    expect((rejection as Error).message).toBe('prev cancel failed');
     warnSpy.mockRestore();
+  });
+
+  it('returns the set of currently scheduled OS notification identifiers', async () => {
+    mockGetAllScheduledNotificationsAsync.mockResolvedValue([
+      { identifier: 'notif-1', trigger: null },
+      { identifier: 'notif-2', trigger: null },
+      { identifier: '', trigger: null },
+    ]);
+
+    const scheduledIds = await getScheduledNotificationIds();
+
+    expect(scheduledIds).toEqual(new Set(['notif-1', 'notif-2']));
   });
 
   it('schedules test notifications using the refreshed timed and all-day copy', async () => {

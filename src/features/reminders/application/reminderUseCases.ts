@@ -174,6 +174,23 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
         const referenceNow = now ?? new Date();
         const activeReminders = await reminders.listActive(referenceNow);
         const currentSettings = await settings.get();
+        let scheduledNotificationIds: Set<string> | null = null;
+        if (
+          notifications.getScheduledNotificationIds &&
+          activeReminders.some(
+            (activeReminder) =>
+              (activeReminder.targetNotificationId !== null &&
+                new Date(activeReminder.targetNotifyAt).getTime() > referenceNow.getTime()) ||
+              (activeReminder.previousNotificationId !== null &&
+                new Date(activeReminder.previousNotifyAt).getTime() > referenceNow.getTime()),
+          )
+        ) {
+          try {
+            scheduledNotificationIds = await notifications.getScheduledNotificationIds();
+          } catch (error) {
+            console.warn('Failed to inspect scheduled reminder notifications', error);
+          }
+        }
         let scheduled = 0;
         let remaining = 0;
 
@@ -221,10 +238,14 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
               }
             }
 
-            if (
-              reminder.targetNotificationId === null &&
-              new Date(reminder.targetNotifyAt).getTime() > referenceNow.getTime()
-            ) {
+            const targetIsFuture =
+              new Date(reminder.targetNotifyAt).getTime() > referenceNow.getTime();
+            const targetMissingFromOs =
+              reminder.targetNotificationId !== null &&
+              scheduledNotificationIds !== null &&
+              !scheduledNotificationIds.has(reminder.targetNotificationId);
+
+            if (targetIsFuture && (reminder.targetNotificationId === null || targetMissingFromOs)) {
               const targetResult = await notifications.scheduleTarget(reminder, {
                 permissionMode: 'check-only',
               });
@@ -241,14 +262,37 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
                   await notifications.cancelOne(targetResult.notificationId);
                   remaining += 1;
                 }
-              } else if (targetResult.status === 'not-scheduled') {
-                remaining += 1;
+              } else {
+                if (targetMissingFromOs) {
+                  try {
+                    const cleared = await reminders.updateTargetSchedule(reminder.id, {
+                      targetAt: reminder.targetAt,
+                      targetNotifyAt: reminder.targetNotifyAt,
+                      targetNotificationId: null,
+                    });
+                    if (cleared) {
+                      reminder = cleared;
+                    }
+                  } catch (clearError) {
+                    console.warn('Failed to clear missing target notification id', clearError);
+                  }
+                }
+                if (targetResult.status === 'not-scheduled') {
+                  remaining += 1;
+                }
               }
             }
 
+            const previousIsFuture =
+              new Date(reminder.previousNotifyAt).getTime() > referenceNow.getTime();
+            const previousMissingFromOs =
+              reminder.previousNotificationId !== null &&
+              scheduledNotificationIds !== null &&
+              !scheduledNotificationIds.has(reminder.previousNotificationId);
+
             if (
-              reminder.previousNotificationId === null &&
-              new Date(reminder.previousNotifyAt).getTime() > referenceNow.getTime()
+              previousIsFuture &&
+              (reminder.previousNotificationId === null || previousMissingFromOs)
             ) {
               const previousResult = await notifications.schedulePrevious(reminder, {
                 permissionMode: 'check-only',
@@ -259,13 +303,29 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
                   previousNotificationId: previousResult.notificationId,
                 });
                 if (updated) {
+                  reminder = updated;
                   scheduled += 1;
                 } else {
                   await notifications.cancelOne(previousResult.notificationId);
                   remaining += 1;
                 }
-              } else if (previousResult.status === 'not-scheduled') {
-                remaining += 1;
+              } else {
+                if (previousMissingFromOs) {
+                  try {
+                    const cleared = await reminders.updatePreviousSchedule(reminder.id, {
+                      previousNotifyAt: reminder.previousNotifyAt,
+                      previousNotificationId: null,
+                    });
+                    if (cleared) {
+                      reminder = cleared;
+                    }
+                  } catch (clearError) {
+                    console.warn('Failed to clear missing previous notification id', clearError);
+                  }
+                }
+                if (previousResult.status === 'not-scheduled') {
+                  remaining += 1;
+                }
               }
             }
           } catch (error) {

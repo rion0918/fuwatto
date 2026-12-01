@@ -404,6 +404,18 @@ export async function getLegacyScheduledNotificationIds(
   );
 }
 
+export async function getScheduledNotificationIds(): Promise<Set<string>> {
+  const scheduledNotifications = await Notifications.getAllScheduledNotificationsAsync();
+  return new Set(
+    scheduledNotifications
+      .map((notification) => notification.identifier)
+      .filter(
+        (identifier): identifier is string =>
+          typeof identifier === 'string' && identifier.length > 0,
+      ),
+  );
+}
+
 export async function deleteLegacyAndroidNotificationChannels() {
   if (Platform.OS !== 'android') {
     return;
@@ -422,6 +434,7 @@ export const reminderNotificationGateway: ReminderNotificationGateway = {
   scheduleTarget: scheduleTargetReminderNotification,
   schedulePrevious: schedulePreviousReminderNotification,
   getLegacyScheduledNotificationIds,
+  getScheduledNotificationIds,
   deleteLegacyChannels: deleteLegacyAndroidNotificationChannels,
   cancel: cancelReminderNotifications,
   cancelOne: cancelScheduledReminderNotification,
