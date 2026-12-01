@@ -402,12 +402,15 @@ describe('SettingsScreen raise-to-speak setup', () => {
     view.unmount();
   });
 
-  it('shows the restore link only after the store confirms free access', async () => {
-    mockProAccessState = 'free';
-    const view = await render(<SettingsScreen />);
+  it.each(['free', 'unavailable'] as const)(
+    'shows the restore link when Pro access is %s',
+    async (accessState) => {
+      mockProAccessState = accessState;
+      const view = await render(<SettingsScreen />);
 
-    expect(view.getByLabelText('購入済みの方はこちら（購入を復元）')).toBeOnTheScreen();
-  });
+      expect(view.getByLabelText('購入済みの方はこちら（購入を復元）')).toBeOnTheScreen();
+    },
+  );
 
   it('shows a clear granted notification status and opens the OS notification settings', async () => {
     const view = await render(<SettingsScreen />);
@@ -420,15 +423,21 @@ describe('SettingsScreen raise-to-speak setup', () => {
     expect(view.getByLabelText('通知設定を開く')).toBeOnTheScreen();
   });
 
-  it.each(['unavailable', 'pro'] as const)(
-    'hides the restore link when Pro access is %s',
-    async (accessState) => {
-      mockProAccessState = accessState;
-      const view = await render(<SettingsScreen />);
+  it('hides the restore link when Pro access is pro', async () => {
+    mockProAccessState = 'pro';
+    const view = await render(<SettingsScreen />);
 
-      expect(view.queryByLabelText('購入済みの方はこちら（購入を復元）')).toBeNull();
-    },
-  );
+    expect(view.queryByLabelText('購入済みの方はこちら（購入を復元）')).toBeNull();
+  });
+
+  it('allows restoring purchases when Pro access is unavailable', async () => {
+    mockProAccessState = 'unavailable';
+    const view = await render(<SettingsScreen />);
+
+    await fireEvent.press(view.getByLabelText('購入済みの方はこちら（購入を復元）'));
+
+    await waitFor(() => expect(mockRestoreProPurchase).toHaveBeenCalledTimes(1));
+  });
 
   it('keeps restoring purchases available from the subtle free-state link', async () => {
     mockProAccessState = 'free';

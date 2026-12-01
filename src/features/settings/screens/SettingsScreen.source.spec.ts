@@ -80,7 +80,7 @@ test('settings exposes native Pro purchase and independent restore actions', () 
       /presentProPaywallIfNeeded/,
       /handleRestoreProPurchase/,
       /restoreProPurchase/,
-      /!isProAccessLoading && proAccessState === 'free'/,
+      /!isProAccessLoading && proAccessState !== 'pro'/,
       /accessibilityRole="button"\s*accessibilityLabel="購入済みの方はこちら（購入を復元）"/,
       /購入済みの方はこちら/,
       /disabled=\{isPurchaseActionPending\}/,
