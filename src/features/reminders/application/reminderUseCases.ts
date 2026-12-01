@@ -250,11 +250,24 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
                 permissionMode: 'check-only',
               });
               if (targetResult.status === 'scheduled') {
-                const updated = await reminders.updateTargetSchedule(reminder.id, {
-                  targetAt: reminder.targetAt,
-                  targetNotifyAt: reminder.targetNotifyAt,
-                  targetNotificationId: targetResult.notificationId,
-                });
+                let updated: Reminder | null;
+                try {
+                  updated = await reminders.updateTargetSchedule(reminder.id, {
+                    targetAt: reminder.targetAt,
+                    targetNotifyAt: reminder.targetNotifyAt,
+                    targetNotificationId: targetResult.notificationId,
+                  });
+                } catch (persistError) {
+                  try {
+                    await notifications.cancelOne(targetResult.notificationId);
+                  } catch (cancelError) {
+                    console.warn(
+                      'Failed to cancel newly scheduled target notification after DB error',
+                      cancelError,
+                    );
+                  }
+                  throw persistError;
+                }
                 if (updated) {
                   reminder = updated;
                   scheduled += 1;
@@ -298,10 +311,23 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
                 permissionMode: 'check-only',
               });
               if (previousResult.status === 'scheduled') {
-                const updated = await reminders.updatePreviousSchedule(reminder.id, {
-                  previousNotifyAt: reminder.previousNotifyAt,
-                  previousNotificationId: previousResult.notificationId,
-                });
+                let updated: Reminder | null;
+                try {
+                  updated = await reminders.updatePreviousSchedule(reminder.id, {
+                    previousNotifyAt: reminder.previousNotifyAt,
+                    previousNotificationId: previousResult.notificationId,
+                  });
+                } catch (persistError) {
+                  try {
+                    await notifications.cancelOne(previousResult.notificationId);
+                  } catch (cancelError) {
+                    console.warn(
+                      'Failed to cancel newly scheduled previous notification after DB error',
+                      cancelError,
+                    );
+                  }
+                  throw persistError;
+                }
                 if (updated) {
                   reminder = updated;
                   scheduled += 1;
