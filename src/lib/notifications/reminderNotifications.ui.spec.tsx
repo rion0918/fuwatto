@@ -268,6 +268,41 @@ describe('reminderNotifications', () => {
     expect(mockCancelScheduledNotificationAsync).toHaveBeenCalledWith('target-1');
   });
 
+  it('waits for both notification cancellations to settle before rejecting on partial failure', async () => {
+    let resolveTargetCancel!: () => void;
+    let targetSettled = false;
+    mockCancelScheduledNotificationAsync.mockImplementation((id: string) => {
+      if (id === 'prev-1') {
+        return Promise.reject(new Error('prev cancel failed'));
+      }
+      return new Promise<void>((resolve) => {
+        resolveTargetCancel = () => {
+          targetSettled = true;
+          resolve();
+        };
+      });
+    });
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const reminder = createReminder({
+      previousNotificationId: 'prev-1',
+      targetNotificationId: 'target-1',
+    });
+
+    let settled = false;
+    const promise = cancelReminderNotifications(reminder).finally(() => {
+      settled = true;
+    });
+
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(settled).toBe(false);
+
+    resolveTargetCancel();
+    await expect(promise).rejects.toThrow('prev cancel failed');
+    expect(targetSettled).toBe(true);
+    warnSpy.mockRestore();
+  });
+
   it('schedules test notifications using the refreshed timed and all-day copy', async () => {
     const timedReminder = createReminder();
     const timedResult = await scheduleTestReminderNotifications(timedReminder);

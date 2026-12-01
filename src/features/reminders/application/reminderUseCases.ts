@@ -221,7 +221,10 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
               }
             }
 
-            if (reminder.targetNotificationId === null) {
+            if (
+              reminder.targetNotificationId === null &&
+              new Date(reminder.targetNotifyAt).getTime() > referenceNow.getTime()
+            ) {
               const targetResult = await notifications.scheduleTarget(reminder, {
                 permissionMode: 'check-only',
               });
@@ -261,7 +264,7 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
                   await notifications.cancelOne(previousResult.notificationId);
                   remaining += 1;
                 }
-              } else {
+              } else if (previousResult.status === 'not-scheduled') {
                 remaining += 1;
               }
             }
@@ -516,14 +519,55 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
         ).filter((candidate): candidate is Reminder => candidate !== null);
         if (remindersToDelete.length === 0) return [];
 
-        const cancelResults = await Promise.allSettled(
-          remindersToDelete.map((reminder) => notifications.cancel(reminder)),
+        const cancelOutcomes = await Promise.all(
+          remindersToDelete.map(async (reminder) => {
+            const hasPrevious = Boolean(reminder.previousNotificationId);
+            const hasTarget = Boolean(reminder.targetNotificationId);
+            const [previousResult, targetResult] = await Promise.allSettled([
+              hasPrevious
+                ? notifications.cancelOne(reminder.previousNotificationId)
+                : Promise.resolve(),
+              hasTarget
+                ? notifications.cancelOne(reminder.targetNotificationId)
+                : Promise.resolve(),
+            ]);
+
+            return {
+              reminder,
+              previousCancelled: hasPrevious && previousResult.status === 'fulfilled',
+              targetCancelled: hasTarget && targetResult.status === 'fulfilled',
+              failed: previousResult.status === 'rejected' || targetResult.status === 'rejected',
+              failureReason:
+                previousResult.status === 'rejected'
+                  ? previousResult.reason
+                  : targetResult.status === 'rejected'
+                    ? targetResult.reason
+                    : undefined,
+            };
+          }),
         );
-        const failedCancellation = cancelResults.find(
-          (result): result is PromiseRejectedResult => result.status === 'rejected',
-        );
+        const failedCancellation = cancelOutcomes.find((outcome) => outcome.failed);
         if (failedCancellation) {
-          throw failedCancellation.reason;
+          await Promise.allSettled(
+            cancelOutcomes
+              .filter((outcome) => outcome.previousCancelled || outcome.targetCancelled)
+              .map(async ({ reminder, previousCancelled, targetCancelled }) => {
+                try {
+                  await reminders.updateNotificationIds(reminder.id, {
+                    previousNotificationId: previousCancelled
+                      ? null
+                      : reminder.previousNotificationId,
+                    targetNotificationId: targetCancelled ? null : reminder.targetNotificationId,
+                  });
+                } catch (error) {
+                  console.warn(
+                    'Failed to clear cancelled reminder notification ids after bulk delete failure',
+                    error,
+                  );
+                }
+              }),
+          );
+          throw failedCancellation.failureReason;
         }
         const deletedIds = remindersToDelete.map((reminder) => reminder.id);
         await reminders.deleteMany(deletedIds);

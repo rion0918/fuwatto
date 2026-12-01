@@ -346,9 +346,19 @@ export async function scheduleTestReminderNotifications(
 }
 
 export async function cancelReminderNotifications(reminder: Reminder) {
-  const ids = [reminder.previousNotificationId, reminder.targetNotificationId].filter(Boolean);
+  const ids = [reminder.previousNotificationId, reminder.targetNotificationId].filter(
+    (id): id is string => Boolean(id),
+  );
 
-  await Promise.all(ids.map((id) => cancelScheduledReminderNotification(id as string)));
+  const results = await Promise.allSettled(
+    ids.map((id) => cancelScheduledReminderNotification(id)),
+  );
+  const failed = results.find(
+    (result): result is PromiseRejectedResult => result.status === 'rejected',
+  );
+  if (failed) {
+    throw failed.reason;
+  }
 }
 
 export async function cancelScheduledReminderNotification(notificationId: string | null) {
