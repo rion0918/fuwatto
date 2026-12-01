@@ -246,53 +246,58 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
               !scheduledNotificationIds.has(reminder.targetNotificationId);
 
             if (targetIsFuture && (reminder.targetNotificationId === null || targetMissingFromOs)) {
-              const targetResult = await notifications.scheduleTarget(reminder, {
-                permissionMode: 'check-only',
-              });
-              if (targetResult.status === 'scheduled') {
-                let updated: Reminder | null;
-                try {
-                  updated = await reminders.updateTargetSchedule(reminder.id, {
-                    targetAt: reminder.targetAt,
-                    targetNotifyAt: reminder.targetNotifyAt,
-                    targetNotificationId: targetResult.notificationId,
-                  });
-                } catch (persistError) {
+              try {
+                const targetResult = await notifications.scheduleTarget(reminder, {
+                  permissionMode: 'check-only',
+                });
+                if (targetResult.status === 'scheduled') {
+                  let updated: Reminder | null;
                   try {
-                    await notifications.cancelOne(targetResult.notificationId);
-                  } catch (cancelError) {
-                    console.warn(
-                      'Failed to cancel newly scheduled target notification after DB error',
-                      cancelError,
-                    );
-                  }
-                  throw persistError;
-                }
-                if (updated) {
-                  reminder = updated;
-                  scheduled += 1;
-                } else {
-                  await notifications.cancelOne(targetResult.notificationId);
-                  remaining += 1;
-                }
-              } else {
-                if (targetMissingFromOs) {
-                  try {
-                    const cleared = await reminders.updateTargetSchedule(reminder.id, {
+                    updated = await reminders.updateTargetSchedule(reminder.id, {
                       targetAt: reminder.targetAt,
                       targetNotifyAt: reminder.targetNotifyAt,
-                      targetNotificationId: null,
+                      targetNotificationId: targetResult.notificationId,
                     });
-                    if (cleared) {
-                      reminder = cleared;
+                  } catch (persistError) {
+                    try {
+                      await notifications.cancelOne(targetResult.notificationId);
+                    } catch (cancelError) {
+                      console.warn(
+                        'Failed to cancel newly scheduled target notification after DB error',
+                        cancelError,
+                      );
                     }
-                  } catch (clearError) {
-                    console.warn('Failed to clear missing target notification id', clearError);
+                    throw persistError;
+                  }
+                  if (updated) {
+                    reminder = updated;
+                    scheduled += 1;
+                  } else {
+                    await notifications.cancelOne(targetResult.notificationId);
+                    remaining += 1;
+                  }
+                } else {
+                  if (targetMissingFromOs) {
+                    try {
+                      const cleared = await reminders.updateTargetSchedule(reminder.id, {
+                        targetAt: reminder.targetAt,
+                        targetNotifyAt: reminder.targetNotifyAt,
+                        targetNotificationId: null,
+                      });
+                      if (cleared) {
+                        reminder = cleared;
+                      }
+                    } catch (clearError) {
+                      console.warn('Failed to clear missing target notification id', clearError);
+                    }
+                  }
+                  if (targetResult.status === 'not-scheduled') {
+                    remaining += 1;
                   }
                 }
-                if (targetResult.status === 'not-scheduled') {
-                  remaining += 1;
-                }
+              } catch (targetError) {
+                console.warn('Failed to retry target reminder notification', targetError);
+                remaining += 1;
               }
             }
 
