@@ -333,11 +333,17 @@ Expo Goで `Something went wrong. Sorry about that. You can go back to Expo home
 - [ ] リマインダー削除後、`Notifications.getAllScheduledNotificationsAsync()` で該当通知 ID が消えている
 - [ ] 前日通知と当日通知の両方がキャンセルされる
 - [ ] 存在しない通知 ID のキャンセルでエラーが発生してもアプリがクラッシュしない
+- [ ] Android / iOS Development Build: 未来の通知（例: 現在時刻の2〜3分後の当日通知や未来の前日通知）を持つ複数リマインダーを作成し、一括削除を完了させると対象リマインダーがホーム・一覧から消え、Android Widget にも反映され、予定時刻になっても削除済みの通知が発火しない
+- [ ] Android / iOS Development Build: 通知権限を未許可にした状態で未来のリマインダー（および当日通知時刻を過ぎた終日リマインダーなど期限切れ通知を含む状態）を作成し、OS設定で通知権限を許可してアプリをバックグラウンドから復帰または完全終了して再起動すると、不足していた未来の通知だけが重複なく再予約されて予定時刻に発火する（Android 12以降は inexact alarm による遅延許容範囲内で発火する）。すでに発火時刻を過ぎた通知は再予約されない
+
+> [!NOTE]
+> Development Build のアプリ UI には特定の通知取消だけを選択的に失敗させる故障注入手段がないため、一括削除中の通知取消部分失敗（予定間の一部失敗、同一予定内の前日・当日片側のみの失敗、および補償 DB 更新失敗後に OS 予約一覧照合で復旧する経路）は自動単体テスト（`src/features/reminders/application/reminderUseCases.spec.ts` / `src/lib/notifications/reminderNotifications.ui.spec.tsx`）で検証する。
 
 **期待される結果**
 
-- `cancelReminderNotifications` で `previousNotificationId` と `targetNotificationId` の両方がキャンセルされる
-- `cancelScheduledNotificationAsync` の失敗は `catch` でハンドリングされる
+- 単体削除では `cancelReminderNotifications` で `previousNotificationId` と `targetNotificationId` の両方が完了を待ってキャンセルされる
+- 一括削除で通知取消が一部失敗して中止した場合、先に取消成功した通知 ID だけが `null` として DB に反映される。補償 DB 更新自体が一時的に失敗した場合でも、次回の起動・復帰（`retryPendingNotifications`）で OS 予約一覧（`getAllScheduledNotificationsAsync`）と照合し、`permissionMode: 'check-only'` により OS 上に存在しない未来通知だけが重複なく再予約される
+- `cancelScheduledNotificationAsync` の失敗は `catch` でハンドリングされ、残存予定の通知復旧を阻害しない
 
 ---
 

@@ -346,9 +346,19 @@ export async function scheduleTestReminderNotifications(
 }
 
 export async function cancelReminderNotifications(reminder: Reminder) {
-  const ids = [reminder.previousNotificationId, reminder.targetNotificationId].filter(Boolean);
+  const ids = [reminder.previousNotificationId, reminder.targetNotificationId].filter(
+    (id): id is string => Boolean(id),
+  );
 
-  await Promise.all(ids.map((id) => cancelScheduledReminderNotification(id as string)));
+  const results = await Promise.allSettled(
+    ids.map((id) => cancelScheduledReminderNotification(id)),
+  );
+  const failed = results.find(
+    (result): result is PromiseRejectedResult => result.status === 'rejected',
+  );
+  if (failed) {
+    throw failed.reason;
+  }
 }
 
 export async function cancelScheduledReminderNotification(notificationId: string | null) {
@@ -394,6 +404,18 @@ export async function getLegacyScheduledNotificationIds(
   );
 }
 
+export async function getScheduledNotificationIds(): Promise<Set<string>> {
+  const scheduledNotifications = await Notifications.getAllScheduledNotificationsAsync();
+  return new Set(
+    scheduledNotifications
+      .map((notification) => notification.identifier)
+      .filter(
+        (identifier): identifier is string =>
+          typeof identifier === 'string' && identifier.length > 0,
+      ),
+  );
+}
+
 export async function deleteLegacyAndroidNotificationChannels() {
   if (Platform.OS !== 'android') {
     return;
@@ -412,6 +434,7 @@ export const reminderNotificationGateway: ReminderNotificationGateway = {
   scheduleTarget: scheduleTargetReminderNotification,
   schedulePrevious: schedulePreviousReminderNotification,
   getLegacyScheduledNotificationIds,
+  getScheduledNotificationIds,
   deleteLegacyChannels: deleteLegacyAndroidNotificationChannels,
   cancel: cancelReminderNotifications,
   cancelOne: cancelScheduledReminderNotification,

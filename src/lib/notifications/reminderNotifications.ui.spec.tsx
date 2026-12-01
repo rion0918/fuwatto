@@ -62,6 +62,7 @@ const {
   deleteLegacyAndroidNotificationChannels,
   extractReminderIdFromNotificationResponse,
   getLegacyScheduledNotificationIds,
+  getScheduledNotificationIds,
   schedulePreviousReminderNotification,
   scheduleReminderNotifications,
   scheduleTargetReminderNotification,
@@ -266,6 +267,63 @@ describe('reminderNotifications', () => {
     expect(mockCancelScheduledNotificationAsync).toHaveBeenCalledTimes(2);
     expect(mockCancelScheduledNotificationAsync).toHaveBeenCalledWith('prev-1');
     expect(mockCancelScheduledNotificationAsync).toHaveBeenCalledWith('target-1');
+  });
+
+  it('waits for both notification cancellations to settle before rejecting on partial failure', async () => {
+    let resolveTargetCancel!: () => void;
+    let targetSettled = false;
+    mockCancelScheduledNotificationAsync.mockImplementation((id: string) => {
+      if (id === 'prev-1') {
+        return Promise.reject(new Error('prev cancel failed'));
+      }
+      return new Promise<void>((resolve) => {
+        resolveTargetCancel = () => {
+          targetSettled = true;
+          resolve();
+        };
+      });
+    });
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const reminder = createReminder({
+      previousNotificationId: 'prev-1',
+      targetNotificationId: 'target-1',
+    });
+
+    let settled = false;
+    let rejection: unknown = null;
+    const promise = cancelReminderNotifications(reminder).then(
+      () => {
+        settled = true;
+      },
+      (error) => {
+        settled = true;
+        rejection = error;
+      },
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(settled).toBe(false);
+    expect(rejection).toBeNull();
+
+    resolveTargetCancel();
+    await promise;
+    expect(settled).toBe(true);
+    expect(targetSettled).toBe(true);
+    expect(rejection).toBeInstanceOf(Error);
+    expect((rejection as Error).message).toBe('prev cancel failed');
+    warnSpy.mockRestore();
+  });
+
+  it('returns the set of currently scheduled OS notification identifiers', async () => {
+    mockGetAllScheduledNotificationsAsync.mockResolvedValue([
+      { identifier: 'notif-1', trigger: null },
+      { identifier: 'notif-2', trigger: null },
+      { identifier: '', trigger: null },
+    ]);
+
+    const scheduledIds = await getScheduledNotificationIds();
+
+    expect(scheduledIds).toEqual(new Set(['notif-1', 'notif-2']));
   });
 
   it('schedules test notifications using the refreshed timed and all-day copy', async () => {
