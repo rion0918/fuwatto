@@ -736,7 +736,7 @@ export function SettingsScreen() {
             <SettingRow
               icon="notifications-outline"
               title="通知"
-              accessibilityLabel="通知設定を開く"
+              accessibilityLabel={`通知、${notificationPermissionLabel}、端末の通知設定を開く`}
               onPress={handleOpenAppSettings}
             >
               <View className="min-h-[48px] flex-row items-center gap-[8px] rounded-[14px]">

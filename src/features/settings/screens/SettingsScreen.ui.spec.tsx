@@ -1,4 +1,4 @@
-import { Alert, Linking } from 'react-native';
+import { Alert, AppState, Linking } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import type { AppSettings, UpdateAppSettingsInput } from '../domain/appSettings';
 
@@ -137,14 +137,16 @@ jest.mock('../presentation/useAppSettingsQuery', () => {
   };
 });
 
+const mockGetNotificationPermissionStatus = jest.fn(async () => ({
+  status: 'granted',
+  label: '許可済み',
+  canAskAgain: false,
+}));
+
 jest.mock('../presentation/useNotificationSettings', () => ({
   useNotificationSettings: () => ({
     cancelAllScheduledNotifications: jest.fn(),
-    getNotificationPermissionStatus: jest.fn(async () => ({
-      status: 'granted',
-      label: '許可済み',
-      canAskAgain: false,
-    })),
+    getNotificationPermissionStatus: mockGetNotificationPermissionStatus,
     requestNotificationPermissions: jest.fn(),
     scheduleTestReminderNotifications: jest.fn(),
   }),
@@ -420,7 +422,37 @@ describe('SettingsScreen raise-to-speak setup', () => {
     expect(
       view.queryByText('通知音とバイブレーションは端末設定で変更できます', { exact: true }),
     ).toBeNull();
-    expect(view.getByLabelText('通知設定を開く')).toBeOnTheScreen();
+    expect(
+      view.getByRole('button', { name: '通知、許可済み、端末の通知設定を開く' }),
+    ).toBeOnTheScreen();
+  });
+
+  it('updates the notification button name after returning from device settings', async () => {
+    mockGetNotificationPermissionStatus.mockResolvedValueOnce({
+      status: 'denied',
+      label: '未許可',
+      canAskAgain: false,
+    });
+    const listener = jest.mocked(AppState.addEventListener);
+    const openSettings = jest.spyOn(Linking, 'openSettings').mockResolvedValue();
+    try {
+      const view = await render(<SettingsScreen />);
+      expect(view.getByText('未許可')).toBeOnTheScreen();
+      await fireEvent.press(
+        view.getByRole('button', { name: '通知、未許可、端末の通知設定を開く' }),
+      );
+      expect(openSettings).toHaveBeenCalledTimes(1);
+
+      const change = listener.mock.calls.find(([event]) => event === 'change')?.[1];
+      expect(change).toBeDefined();
+      await act(() => change?.('active'));
+      expect(view.getByText('許可済み')).toBeOnTheScreen();
+      expect(
+        view.getByRole('button', { name: '通知、許可済み、端末の通知設定を開く' }),
+      ).toBeOnTheScreen();
+    } finally {
+      openSettings.mockRestore();
+    }
   });
 
   it('hides the restore link when Pro access is pro', async () => {
@@ -848,7 +880,9 @@ describe('SettingsScreen SettingRow interactions', () => {
     const openSettingsSpy = jest.spyOn(Linking, 'openSettings').mockResolvedValue();
     const view = await render(<SettingsScreen />);
 
-    expect(view.getAllByRole('button', { name: '通知設定を開く' })).toHaveLength(1);
+    expect(
+      view.getAllByRole('button', { name: '通知、許可済み、端末の通知設定を開く' }),
+    ).toHaveLength(1);
 
     await fireEvent.press(view.getByText('通知'));
     await fireEvent.press(view.getByText('許可済み'));
