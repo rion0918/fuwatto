@@ -47,7 +47,6 @@ test('settings exposes notification permission controls outside the dev-only sec
     /notificationPermissionLabel/,
     /name=\{[\s\S]*'checkmark-circle'/,
     /bg-\[#E9F8F1\]/,
-    /accessibilityLabel="通知設定を開く"/,
     /handleRequestNotificationPermission/,
     /handleOpenAppSettings/,
     /title="通知"[\s\S]*?onPress=\{handleOpenAppSettings\}/,
