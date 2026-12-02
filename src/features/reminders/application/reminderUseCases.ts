@@ -13,6 +13,7 @@ import {
 } from '../domain/reminderSchedule';
 import type {
   ReminderApplicationDependencies,
+  ReminderNotificationIds,
   ReminderNotificationScheduleResult,
   ReminderNotificationScheduleOptions,
 } from './ports';
@@ -87,6 +88,35 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
     const next = notificationSyncQueue.then(task, task);
     notificationSyncQueue = next.catch(() => {});
     return next;
+  }
+
+  async function cancelExistingNotificationsForUpdate(
+    id: string,
+    reminder: Reminder,
+  ): Promise<void> {
+    const [previousCancellation, targetCancellation] = await Promise.allSettled([
+      reminder.previousNotificationId
+        ? notifications.cancelOne(reminder.previousNotificationId)
+        : Promise.resolve(),
+      reminder.targetNotificationId
+        ? notifications.cancelOne(reminder.targetNotificationId)
+        : Promise.resolve(),
+    ]);
+    const remainingIds = {
+      previousNotificationId:
+        previousCancellation.status === 'rejected' ? reminder.previousNotificationId : null,
+      targetNotificationId:
+        targetCancellation.status === 'rejected' ? reminder.targetNotificationId : null,
+    };
+    if (
+      remainingIds.previousNotificationId !== reminder.previousNotificationId ||
+      remainingIds.targetNotificationId !== reminder.targetNotificationId
+    ) {
+      // Keep recovery possible with the existing reminder even if saving the update fails.
+      await reminders.updateNotificationIds(id, remainingIds);
+    }
+    if (previousCancellation.status === 'rejected') throw previousCancellation.reason;
+    if (targetCancellation.status === 'rejected') throw targetCancellation.reason;
   }
 
   return {
@@ -673,68 +703,55 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
       return enqueueNotificationSync(async () => {
         const reminder = await reminders.getById(id);
         if (!reminder) return null;
+        if (normalizedTitle === reminder.title) return reminder;
+
+        await cancelExistingNotificationsForUpdate(id, reminder);
 
         const updatedReminder = await reminders.updateTitle(id, normalizedTitle);
         if (!updatedReminder) return null;
 
         const now = options?.now ?? new Date();
-        const emptyNotificationIds = {
-          previousNotificationId: null,
-          targetNotificationId: null,
-        } as const;
-        const clearNotificationIds = async () => {
-          try {
-            return (
-              (await reminders.updateNotificationIds(updatedReminder.id, emptyNotificationIds)) ?? {
-                ...updatedReminder,
-                ...emptyNotificationIds,
-              }
-            );
-          } catch (error) {
-            console.warn('Failed to clear reminder notification ids after title update', error);
-            return { ...updatedReminder, ...emptyNotificationIds };
-          }
-        };
-
+        let persistedReminder = updatedReminder;
+        let scheduledIds: ReminderNotificationIds | null = null;
         try {
-          if (isReminderExpired(updatedReminder, now)) {
-            await notifications.cancel(reminder);
-            return await clearNotificationIds();
-          }
+          if (!isReminderExpired(updatedReminder, now)) {
+            const notification = await notifications.schedule(updatedReminder, {
+              permissionMode: 'check-only',
+            });
+            const hasReplacement =
+              notification.ids.previousNotificationId !== null ||
+              notification.ids.targetNotificationId !== null;
 
-          const notification = await notifications.schedule(updatedReminder, {
-            permissionMode: 'check-only',
-          });
-          const hasReplacement =
-            notification.ids.previousNotificationId !== null ||
-            notification.ids.targetNotificationId !== null;
-
-          if (hasReplacement) {
-            await notifications.cancel(reminder);
-            try {
-              const persisted = await reminders.updateNotificationIds(
+            if (hasReplacement) {
+              scheduledIds = notification.ids;
+              const reminderWithNotification = await reminders.updateNotificationIds(
                 updatedReminder.id,
                 notification.ids,
               );
-              if (!persisted) throw new Error('Reminder notification ids could not be persisted');
-              return persisted;
-            } catch (error) {
-              await notifications.cancel({ ...updatedReminder, ...notification.ids });
-              console.warn('Failed to persist reminder notification ids after title update', error);
-              return await clearNotificationIds();
+              if (reminderWithNotification) {
+                persistedReminder = reminderWithNotification;
+                scheduledIds = null;
+              } else {
+                throw new Error('Reminder notification ids could not be persisted');
+              }
             }
           }
-
-          await notifications.cancel(reminder);
-          return await clearNotificationIds();
         } catch (error) {
-          await notifications.cancel(reminder);
-          const cleared = await clearNotificationIds();
+          if (scheduledIds) {
+            await notifications
+              .cancel({ ...updatedReminder, ...scheduledIds })
+              .catch((cancelError) => {
+                console.warn(
+                  'Failed to cancel replacement notifications after title update',
+                  cancelError,
+                );
+              });
+          }
           console.warn('Failed to refresh reminder notifications after title update', error);
-          return cleared;
-        } finally {
-          await widget.sync();
         }
+
+        await widget.sync();
+        return persistedReminder;
       });
     },
 
@@ -786,29 +803,7 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
           return { reminder, notification: { status: 'unchanged' } };
         }
 
-        const [previousCancellation, targetCancellation] = await Promise.allSettled([
-          reminder.previousNotificationId
-            ? notifications.cancelOne(reminder.previousNotificationId)
-            : Promise.resolve(),
-          reminder.targetNotificationId
-            ? notifications.cancelOne(reminder.targetNotificationId)
-            : Promise.resolve(),
-        ]);
-        const remainingIds = {
-          previousNotificationId:
-            previousCancellation.status === 'rejected' ? reminder.previousNotificationId : null,
-          targetNotificationId:
-            targetCancellation.status === 'rejected' ? reminder.targetNotificationId : null,
-        };
-        if (
-          remainingIds.previousNotificationId !== reminder.previousNotificationId ||
-          remainingIds.targetNotificationId !== reminder.targetNotificationId
-        ) {
-          // Keep recovery possible at the old date even if saving the new date fails.
-          await reminders.updateNotificationIds(id, remainingIds);
-        }
-        if (previousCancellation.status === 'rejected') throw previousCancellation.reason;
-        if (targetCancellation.status === 'rejected') throw targetCancellation.reason;
+        await cancelExistingNotificationsForUpdate(id, reminder);
 
         let persistedReminder = await reminders.updateSchedule(id, {
           allDay: nextAllDay,
