@@ -1258,6 +1258,98 @@ test('title update skips notification scheduling for expired reminders while can
   }
 });
 
+test('schedule update retains the old date and live notification on partial cancellation', async () => {
+  const now = new Date(2026, 11, 2, 9);
+  const oldTarget = new Date(2026, 11, 4, 10).toISOString();
+  const newTarget = new Date(2026, 11, 5, 11).toISOString();
+  const input = { targetDate: '2026-12-05', targetTime: '11:00' };
+  const cancellationError = new Error('target cancellation failed');
+
+  for (const failIdWrite of [false, true]) {
+    const events: string[] = [];
+    const dependencies = makeDependencies(events);
+    await dependencies.reminders.insert({
+      ...reminder,
+      targetAt: oldTarget,
+      targetNotifyAt: oldTarget,
+      expiresAt: oldTarget,
+      previousNotifyAt: new Date(2026, 11, 3, 20).toISOString(),
+    });
+    await dependencies.reminders.updateNotificationIds(reminder.id, {
+      previousNotificationId: 'old-previous',
+      targetNotificationId: 'old-target',
+    });
+    const scheduled = new Set(['old-previous', 'old-target']);
+    let rejectTargetCancellation = true;
+    dependencies.notifications.cancelOne = async (id) => {
+      if (id === 'old-target' && rejectTargetCancellation) throw cancellationError;
+      if (id) scheduled.delete(id);
+    };
+    dependencies.notifications.cancel = async (candidate) => {
+      const outcomes = await Promise.allSettled([
+        dependencies.notifications.cancelOne(candidate.previousNotificationId),
+        dependencies.notifications.cancelOne(candidate.targetNotificationId),
+      ]);
+      for (const outcome of outcomes) {
+        if (outcome.status === 'rejected') throw outcome.reason;
+      }
+    };
+    dependencies.notifications.getScheduledNotificationIds = async () => new Set(scheduled);
+    dependencies.notifications.schedulePrevious = async (candidate) => {
+      assert.equal(candidate.targetAt, oldTarget);
+      events.push('schedule-old-previous');
+      scheduled.add('recovered-previous');
+      return { status: 'scheduled', notificationId: 'recovered-previous' };
+    };
+    dependencies.notifications.schedule = async (candidate, options) => {
+      assert.equal(candidate.targetAt, newTarget);
+      assert.equal(options.permissionMode, 'check-only');
+      events.push('schedule-new');
+      scheduled.add('previous');
+      scheduled.add('target');
+      return scheduledNotification;
+    };
+
+    const widgetTargets: (string | undefined)[] = [];
+    dependencies.widget.sync = async () => {
+      widgetTargets.push((await dependencies.reminders.getById(reminder.id))?.targetAt);
+    };
+
+    const updateIds = dependencies.reminders.updateNotificationIds;
+    if (failIdWrite) {
+      dependencies.reminders.updateNotificationIds = async () => {
+        throw new Error('database unavailable');
+      };
+    }
+    const useCases = createReminderUseCases(dependencies);
+    events.length = 0;
+    await assert.rejects(useCases.updateSchedule(reminder.id, input, { now }), {
+      message: failIdWrite ? 'database unavailable' : cancellationError.message,
+    });
+    const retained = await dependencies.reminders.getById(reminder.id);
+    assert.equal(retained?.targetAt, oldTarget);
+    assert.equal(retained?.targetNotificationId, 'old-target');
+    assert.equal(retained?.previousNotificationId, failIdWrite ? 'old-previous' : null);
+    assert.deepEqual(scheduled, new Set(['old-target']));
+    assert.deepEqual(events, failIdWrite ? [] : ['notification-ids']);
+    assert.deepEqual(widgetTargets, []);
+
+    dependencies.reminders.updateNotificationIds = updateIds;
+    await useCases.retryPendingNotifications(now);
+    assert.deepEqual(scheduled, new Set(['old-target', 'recovered-previous']));
+    assert.equal(events.filter((event) => event === 'schedule-old-previous').length, 1);
+    assert.equal(events.includes('schedule-target'), false);
+
+    rejectTargetCancellation = false;
+    const result = await useCases.updateSchedule(reminder.id, input, { now });
+    assert.equal(result?.reminder.targetAt, newTarget);
+    assert.deepEqual(await dependencies.reminders.getById(reminder.id), result?.reminder);
+    assert.deepEqual(scheduled, new Set(['previous', 'target']));
+    assert.equal(events.filter((event) => event === 'schedule-new').length, 1);
+    assert.deepEqual(widgetTargets, [newTarget]);
+  }
+});
+
 test('schedule update changes date and time and replaces both notifications', async () => {
   const events: string[] = [];
   const dependencies = makeDependencies(events);
@@ -1296,8 +1388,10 @@ test('schedule update changes date and time and replaces both notifications', as
   assert.equal(result?.reminder.targetNotificationId, 'target');
   assert.equal(result?.notification.status, 'scheduled');
   assert.deepEqual(events, [
+    'cancel-one:old-previous',
+    'cancel-one:old-target',
+    'notification-ids',
     'update-schedule:null',
-    'cancel',
     'schedule',
     'notification-ids',
     'widget',
@@ -1338,8 +1432,10 @@ test('schedule update schedules replacement notifications with check-only permis
   assert.equal(result?.reminder.previousNotificationId, 'previous');
   assert.equal(result?.reminder.targetNotificationId, 'target');
   assert.deepEqual(events, [
+    'cancel-one:old-previous',
+    'cancel-one:old-target',
+    'notification-ids',
     'update-schedule:null',
-    'cancel',
     'schedule:check-only',
     'notification-ids',
     'widget',
@@ -1479,7 +1575,7 @@ test('schedule update keeps the new date when notification scheduling is blocked
   assert.equal(new Date(result?.reminder.targetAt ?? 0).getHours(), 18);
   assert.equal(result?.reminder.targetNotificationId, null);
   assert.equal(result?.notification.status, 'not-scheduled');
-  assert.deepEqual(events, ['update-schedule:null', 'cancel', 'schedule', 'widget']);
+  assert.deepEqual(events, ['update-schedule:null', 'schedule', 'widget']);
 });
 
 test('schedule update handles past targets, unchanged values, and missing reminders', async () => {
@@ -1533,13 +1629,7 @@ test('schedule update skips a past previous notification while scheduling the ta
   assert.equal(result?.notification.status, 'scheduled');
   assert.equal(result?.reminder.previousNotificationId, null);
   assert.equal(result?.reminder.targetNotificationId, 'replacement-target');
-  assert.deepEqual(events, [
-    'update-schedule:null',
-    'cancel',
-    'schedule',
-    'notification-ids',
-    'widget',
-  ]);
+  assert.deepEqual(events, ['update-schedule:null', 'schedule', 'notification-ids', 'widget']);
 });
 
 test('schedule update cancels replacements when notification ids cannot be persisted', async () => {
@@ -1559,7 +1649,6 @@ test('schedule update cancels replacements when notification ids cannot be persi
   assert.equal(result?.notification.status, 'not-scheduled');
   assert.deepEqual(events, [
     'update-schedule:null',
-    'cancel',
     'schedule',
     'notification-ids',
     'cancel',
@@ -1584,7 +1673,6 @@ test('schedule update cancels replacements when notification id persistence thro
   assert.equal(result?.notification.status, 'not-scheduled');
   assert.deepEqual(events, [
     'update-schedule:null',
-    'cancel',
     'schedule',
     'notification-ids',
     'cancel',

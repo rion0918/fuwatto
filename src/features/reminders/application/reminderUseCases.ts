@@ -786,6 +786,30 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
           return { reminder, notification: { status: 'unchanged' } };
         }
 
+        const [previousCancellation, targetCancellation] = await Promise.allSettled([
+          reminder.previousNotificationId
+            ? notifications.cancelOne(reminder.previousNotificationId)
+            : Promise.resolve(),
+          reminder.targetNotificationId
+            ? notifications.cancelOne(reminder.targetNotificationId)
+            : Promise.resolve(),
+        ]);
+        const remainingIds = {
+          previousNotificationId:
+            previousCancellation.status === 'rejected' ? reminder.previousNotificationId : null,
+          targetNotificationId:
+            targetCancellation.status === 'rejected' ? reminder.targetNotificationId : null,
+        };
+        if (
+          remainingIds.previousNotificationId !== reminder.previousNotificationId ||
+          remainingIds.targetNotificationId !== reminder.targetNotificationId
+        ) {
+          // Keep recovery possible at the old date even if saving the new date fails.
+          await reminders.updateNotificationIds(id, remainingIds);
+        }
+        if (previousCancellation.status === 'rejected') throw previousCancellation.reason;
+        if (targetCancellation.status === 'rejected') throw targetCancellation.reason;
+
         let persistedReminder = await reminders.updateSchedule(id, {
           allDay: nextAllDay,
           targetAt: nextTargetAt,
@@ -797,8 +821,6 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
           status: 'active',
         });
         if (!persistedReminder) return null;
-
-        await notifications.cancel(reminder);
 
         let notification = schedulingFailedResult;
         try {
