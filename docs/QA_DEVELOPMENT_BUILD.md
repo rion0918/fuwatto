@@ -424,6 +424,8 @@ Expo Goで `Something went wrong. Sorry about that. You can go back to Expo home
 **受け入れ条件**
 
 - 日時編集画面で確定した未来の日時がホーム・一覧・Widgetへ反映され、期限順も更新される
+- 旧通知の取消が一部失敗した場合、保存エラーが表示され、変更前の日時と残存通知のIDを保持する。次回の起動・復帰では取消済みの未来通知だけを復旧し、日時編集の再試行で旧通知を取り消せた場合は、新日時の通知を各枠に1件ずつ予約して画面とWidgetへ反映する
+- 取消の部分失敗と通知IDのDB更新失敗は、通知・DBポートに故障を注入する自動テスト（`src/features/reminders/application/reminderUseCases.spec.ts`）で確認する
 - 予約失敗時も選択した日時を保持し、旧通知を残さず、次回の起動・復帰で未予約通知を修復できる
 
 ---
