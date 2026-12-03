@@ -562,4 +562,68 @@ describe('ReminderDetailSheet title editing', () => {
     expect(onUpdateTitle).toHaveBeenCalledTimes(1);
     expect(onUpdateTitle).toHaveBeenCalledWith(reminder, '牛乳を 買う');
   });
+
+  it('retains the old title with a save error on failure and updates on retry', async () => {
+    const initialReminder = makeReminder({
+      id: 'reminder-1',
+      title: '旧題',
+      previousNotificationId: 'old-previous',
+      targetNotificationId: 'old-target',
+      status: 'active',
+    });
+    const updatedReminder = { ...initialReminder, title: '新題' };
+    const onUpdateTitle = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('target cancellation failed'))
+      .mockResolvedValueOnce(updatedReminder);
+    const props = {
+      onClose: jest.fn(),
+      onDelete: jest.fn(),
+      onUpdateTitle,
+      onUpdateSchedule: jest.fn(),
+    };
+
+    const view = await render(<ReminderDetailSheet {...props} reminder={initialReminder} />);
+
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await fireEvent.press(view.getByLabelText('タイトルを編集'));
+      await act(async () => {
+        fireEvent(view.getByLabelText('リマインダーのタイトル'), 'endEditing', {
+          nativeEvent: { text: '新題' },
+        });
+      });
+
+      await waitFor(() => {
+        expect(view.getByText('タイトルを保存できませんでした')).toBeOnTheScreen();
+        expect(view.getByText('旧題')).toBeOnTheScreen();
+      });
+
+      await view.rerender(
+        <ReminderDetailSheet
+          {...props}
+          reminder={{ ...initialReminder, previousNotificationId: null }}
+        />,
+      );
+      expect(view.getByText('タイトルを保存できませんでした')).toBeOnTheScreen();
+      expect(view.getByText('旧題')).toBeOnTheScreen();
+    } finally {
+      warnSpy.mockRestore();
+    }
+
+    await fireEvent.press(view.getByLabelText('タイトルを編集'));
+    expect(view.queryByText('タイトルを保存できませんでした')).toBeNull();
+    await act(async () => {
+      fireEvent(view.getByLabelText('リマインダーのタイトル'), 'endEditing', {
+        nativeEvent: { text: '新題' },
+      });
+    });
+
+    await view.rerender(<ReminderDetailSheet {...props} reminder={updatedReminder} />);
+    await waitFor(() => {
+      expect(onUpdateTitle).toHaveBeenCalledTimes(2);
+      expect(view.queryByText('タイトルを保存できませんでした')).toBeNull();
+      expect(view.getByText('新題')).toBeOnTheScreen();
+    });
+  });
 });
