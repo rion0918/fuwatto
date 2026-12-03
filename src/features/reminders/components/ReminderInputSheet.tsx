@@ -441,6 +441,10 @@ export function ReminderInputSheet({
       }
 
       if (voiceOperationIdRef.current !== operationId) return;
+      if (!isOpenRef.current || isClosingRef.current) {
+        cancelVoiceInput(false);
+        return;
+      }
 
       if (availability.status === 'model-unavailable') {
         analytics.captureVoiceInputResult({ outcome: 'unavailable' });
@@ -474,6 +478,9 @@ export function ReminderInputSheet({
       }
 
       await voiceInput.start();
+      if (voiceOperationIdRef.current !== operationId && voiceStatusRef.current === 'idle') {
+        voiceInput.abort();
+      }
     } catch {
       if (voiceOperationIdRef.current !== operationId) return;
       analytics.captureVoiceInputResult({ outcome: 'error' });
@@ -483,6 +490,7 @@ export function ReminderInputSheet({
     }
   }, [
     analytics,
+    cancelVoiceInput,
     clearVoiceStopFallback,
     completeVoiceInput,
     invalidateTitleFocusRequest,
@@ -510,6 +518,15 @@ export function ReminderInputSheet({
   useEffect(() => {
     const subscription = voiceInput.subscribe((event) => {
       if (event.type === 'start') {
+        if (voiceStatusRef.current === 'idle') {
+          voiceInput.abort();
+          return;
+        }
+        if (voiceStatusRef.current !== 'starting' || explicitVoiceAbortRef.current) return;
+        if (!isOpenRef.current || isClosingRef.current) {
+          cancelVoiceInput(false);
+          return;
+        }
         setVoiceStatusValue('listening');
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
         AccessibilityInfo.announceForAccessibility('音声入力を開始しました');
@@ -623,6 +640,7 @@ export function ReminderInputSheet({
     };
   }, [
     analytics,
+    cancelVoiceInput,
     clearVoiceStopFallback,
     completeVoiceInput,
     setVoiceStatusValue,

@@ -1,6 +1,12 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react-native';
+import * as Haptics from 'expo-haptics';
 import { Platform } from 'react-native';
 
+import { useAppServices } from '../../../bootstrap/appServicesContext';
+import type {
+  VoiceInputAvailability,
+  VoiceInputEvent,
+} from '../../../lib/voice-input/voiceInputTypes';
 import { useReminderUiStore } from '../stores/reminderUiStore';
 import { ReminderInputSheet } from './ReminderInputSheet';
 
@@ -68,12 +74,93 @@ jest.mock('@react-native-community/datetimepicker', () => {
 });
 
 jest.mock('../../../bootstrap/appServicesContext', () => {
-  const voiceInput = { subscribe: jest.fn(() => ({ remove: jest.fn() })) };
+  const voiceInput = {
+    abort: jest.fn(),
+    getAvailability: jest.fn(),
+    start: jest.fn(),
+    subscribe: jest.fn(() => ({ remove: jest.fn() })),
+  };
   const analytics = {
     captureVoiceInputStarted: jest.fn(),
     captureVoiceInputResult: jest.fn(),
   };
   return { useAppServices: () => ({ voiceInput, analytics }) };
+});
+
+describe('ReminderInputSheet voice input startup', () => {
+  const voiceInput = jest.mocked(useAppServices().voiceInput);
+  let emit: (event: VoiceInputEvent) => void;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    useReminderUiStore.getState().closeQuickAdd();
+    voiceInput.getAvailability.mockResolvedValue({ status: 'ready', canAskAgain: true });
+    voiceInput.start.mockResolvedValue(undefined);
+    voiceInput.subscribe.mockImplementation((listener) => {
+      emit = listener;
+      return { remove: jest.fn() };
+    });
+    useReminderUiStore.getState().openQuickAdd('18:00', { inputMode: 'voice' });
+  });
+
+  afterEach(() => {
+    cleanup();
+    useReminderUiStore.getState().closeQuickAdd();
+  });
+
+  it('aborts again when start resolves after the user cancelled the operation', async () => {
+    const start = Promise.withResolvers<void>();
+    voiceInput.start.mockReturnValue(start.promise);
+    const view = await render(<ReminderInputSheet defaultTargetTime="18:00" />);
+    expect(voiceInput.start).toHaveBeenCalledTimes(1);
+    expect(view.getByText('準備しています…')).toBeOnTheScreen();
+
+    await fireEvent.press(view.getByRole('button', { name: '音声入力をキャンセル' }));
+    expect(voiceInput.abort).toHaveBeenCalledTimes(1);
+
+    await act(async () => start.resolve());
+    expect(voiceInput.abort).toHaveBeenCalledTimes(2);
+    expect(view.queryByText('聞いています…')).toBeNull();
+    expect(Haptics.impactAsync).not.toHaveBeenCalledWith(Haptics.ImpactFeedbackStyle.Heavy);
+  });
+
+  it('does not enter listening or vibrate when start arrives after the sheet closes', async () => {
+    const view = await render(<ReminderInputSheet defaultTargetTime="18:00" />);
+    expect(view.getByText('準備しています…')).toBeOnTheScreen();
+
+    await act(async () => useReminderUiStore.getState().closeQuickAdd());
+    await act(async () => emit({ type: 'start' }));
+
+    expect(voiceInput.abort).toHaveBeenCalledTimes(1);
+    expect(view.queryByText('聞いています…')).toBeNull();
+    expect(Haptics.impactAsync).not.toHaveBeenCalledWith(Haptics.ImpactFeedbackStyle.Heavy);
+  });
+
+  it('does not call start when availability resolves after the sheet closes', async () => {
+    const availability = Promise.withResolvers<VoiceInputAvailability>();
+    voiceInput.getAvailability.mockReturnValue(availability.promise);
+    const view = await render(<ReminderInputSheet defaultTargetTime="18:00" />);
+    expect(view.getByText('準備しています…')).toBeOnTheScreen();
+
+    await act(async () => useReminderUiStore.getState().closeQuickAdd());
+    await act(async () => availability.resolve({ status: 'ready', canAskAgain: true }));
+
+    expect(voiceInput.start).not.toHaveBeenCalled();
+    expect(view.queryByText('準備しています…')).toBeNull();
+    expect(Haptics.impactAsync).not.toHaveBeenCalledWith(Haptics.ImpactFeedbackStyle.Heavy);
+  });
+
+  it('aborts a late start event after the phone returns upright during startup', async () => {
+    const view = await render(<ReminderInputSheet defaultTargetTime="18:00" />);
+    expect(view.getByText('準備しています…')).toBeOnTheScreen();
+
+    await act(async () => useReminderUiStore.getState().requestVoiceInputStop());
+    await act(async () => emit({ type: 'start' }));
+
+    expect(voiceInput.abort).toHaveBeenCalledTimes(2);
+    expect(view.queryByText('聞いています…')).toBeNull();
+    expect(Haptics.impactAsync).not.toHaveBeenCalledWith(Haptics.ImpactFeedbackStyle.Heavy);
+  });
 });
 
 jest.mock('@gorhom/bottom-sheet', () => {

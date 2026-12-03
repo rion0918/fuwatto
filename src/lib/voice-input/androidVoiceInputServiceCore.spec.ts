@@ -176,6 +176,33 @@ test('Android abort discards the active provider and releases both providers in 
   ]);
 });
 
+for (const cancel of ['abort', 'releaseForBackground'] as const) {
+  test(`Android ${cancel} prevents recording while the provider is being resolved`, async () => {
+    const availability = Promise.withResolvers<VoiceInputAvailability>();
+    const primary = makeProvider({ status: 'ready', canAskAgain: true });
+    const fallback = makeProvider({ status: 'ready', canAskAgain: true });
+    primary.provider.getAvailability = () => availability.promise;
+    const service = makeService(primary.provider, fallback.provider);
+    const events: VoiceInputEvent[] = [];
+    service.subscribe((event) => events.push(event));
+
+    const start = service.start();
+    service[cancel]();
+    availability.resolve({ status: 'ready', canAskAgain: true });
+    await start;
+
+    assert.equal(primary.calls.start, 0);
+    assert.equal(fallback.calls.start, 0);
+    assert.deepEqual(events, [
+      { type: 'error', error: 'aborted', message: 'Voice input was cancelled' },
+      { type: 'end' },
+    ]);
+
+    await service.start();
+    assert.equal(primary.calls.start, 1);
+  });
+}
+
 test('Android reports permission and model failures from both providers', async () => {
   const permissionRequired = makeProvider({ status: 'permission-required', canAskAgain: true });
   const fallbackUnavailable = makeProvider({ status: 'model-unavailable', canAskAgain: false });

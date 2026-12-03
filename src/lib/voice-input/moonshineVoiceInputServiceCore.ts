@@ -72,6 +72,7 @@ export function createMoonshineVoiceInputService(
   let engineLoadPromise: Promise<MoonshineSttEngine> | null = null;
   let retiredEnginePromise: Promise<void> | null = null;
   let stream: MoonshinePcmStream | null = null;
+  let pendingStreamStart: Promise<void> | null = null;
   let streamSubscriptions: (() => void)[] = [];
   let samples: number[] = [];
   let sessionSequence = 0;
@@ -224,14 +225,26 @@ export function createMoonshineVoiceInputService(
 
     async start() {
       if (state !== 'idle') throw new Error('Voice recognizer is already active');
-      const availability = await service.getAvailability();
-      if (availability.status !== 'ready') {
-        throw new Error(`Voice input is unavailable: ${availability.status}`);
-      }
-
       const sessionId = ++sessionSequence;
       activeSessionId = sessionId;
       state = 'starting';
+
+      try {
+        const availability = await service.getAvailability();
+        if (!isActive(sessionId)) return;
+        if (availability.status !== 'ready') {
+          throw new Error(`Voice input is unavailable: ${availability.status}`);
+        }
+      } catch (error) {
+        if (!isActive(sessionId)) return;
+        cleanupSession();
+        throw error;
+      }
+
+      // PCM handles share one native recorder. Let a cancelled start finish stopping it first.
+      if (pendingStreamStart) await pendingStreamStart.catch(() => {});
+      if (!isActive(sessionId)) return;
+
       samples = [];
       const currentStream = native.createPcmLiveStream();
       stream = currentStream;
@@ -269,11 +282,16 @@ export function createMoonshineVoiceInputService(
       streamSubscriptions = [dataUnsubscribe, errorUnsubscribe];
 
       try {
-        await currentStream.start();
+        pendingStreamStart = currentStream.start().finally(async () => {
+          if (!isActive(sessionId)) await currentStream.stop().catch(() => {});
+          pendingStreamStart = null;
+        });
+        await pendingStreamStart;
         if (!isActive(sessionId)) return;
         state = 'listening';
         emit({ type: 'start' });
       } catch (error) {
+        if (!isActive(sessionId)) return;
         emitErrorAndEnd(sessionId, {
           type: 'error',
           error: 'interrupted',
@@ -284,7 +302,7 @@ export function createMoonshineVoiceInputService(
     },
 
     stop() {
-      if (activeSessionId === null || state === 'idle' || state === 'stopping') return;
+      if (!stream || activeSessionId === null || state === 'idle' || state === 'stopping') return;
       state = 'stopping';
       void finishSession(activeSessionId);
     },
