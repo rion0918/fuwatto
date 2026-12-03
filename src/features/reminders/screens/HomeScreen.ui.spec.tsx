@@ -23,6 +23,7 @@ const mockRaiseToSpeakPrepare = jest.fn();
 const mockRefreshReminders = jest.fn(async () => ({ data: mockReminders, error: null }));
 const mockCreateReminder = jest.fn();
 const mockDeleteReminder = jest.fn();
+const mockRemoveReminder = jest.fn();
 const mockRecordQuickAddCompleted = jest.fn(async () => false);
 const mockRecordBubbleCompleted = jest.fn(async () => false);
 const mockEnsureFirstSeen = jest.fn(async () => {});
@@ -30,6 +31,9 @@ const mockEnsureFirstSeen = jest.fn(async () => {});
 let mockReminders: Reminder[] = [];
 let mockBoardReminders: Reminder[] = [];
 let mockBoardOnDeleteMotionComplete: ((id: string, phase: string) => void) | null = null;
+let mockBoardVisibleReminderIds: string[] | null = null;
+let mockBoardDeleteMotion: { reminderId: string; phase: string } | null = null;
+let mockBoardFreezeLayout = false;
 let mockInputSheetOnSave: ((title: string) => Promise<void>) | null = null;
 let mockDetailSheetOnDelete: ((reminder: Reminder) => Promise<void>) | null = null;
 let mockDepartureNotices: ReminderDepartureNotice[] = [];
@@ -208,7 +212,7 @@ jest.mock('../presentation/useRemindersQuery', () => ({
     loading: false,
     error: null,
     refresh: mockRefreshReminders,
-    removeReminder: jest.fn(),
+    removeReminder: mockRemoveReminder,
     removeReminders: jest.fn(),
     createReminder: mockCreateReminder,
     deleteReminder: mockDeleteReminder,
@@ -250,13 +254,27 @@ jest.mock('../../../shared/components/AppScreen', () => {
 jest.mock('../components/ReminderBubbleBoard', () => ({
   ReminderBubbleBoard: ({
     reminders,
+    deleteMotion,
+    freezeLayout,
     onDeleteMotionComplete,
+    onVisibleReminderIdsChange,
   }: {
     reminders: Reminder[];
+    deleteMotion?: { reminderId: string; phase: string } | null;
+    freezeLayout?: boolean;
     onDeleteMotionComplete?: (id: string, phase: string) => void;
+    onVisibleReminderIdsChange?: (ids: string[]) => void;
   }) => {
+    const React = jest.requireActual<typeof import('react')>('react');
+    const visibleIdsKey = mockBoardVisibleReminderIds?.join('\n') ?? null;
     mockBoardReminders = reminders;
+    mockBoardDeleteMotion = deleteMotion ?? null;
+    mockBoardFreezeLayout = Boolean(freezeLayout);
     mockBoardOnDeleteMotionComplete = onDeleteMotionComplete ?? null;
+    React.useEffect(() => {
+      if (visibleIdsKey === null) return;
+      onVisibleReminderIdsChange?.(visibleIdsKey ? visibleIdsKey.split('\n') : []);
+    }, [onVisibleReminderIdsChange, visibleIdsKey]);
     return null;
   },
 }));
@@ -316,6 +334,9 @@ describe('HomeScreen first-run raise-to-speak onboarding', () => {
     mockAnalyticsConfigured = true;
     mockReminders = [];
     mockBoardOnDeleteMotionComplete = null;
+    mockBoardVisibleReminderIds = null;
+    mockBoardDeleteMotion = null;
+    mockBoardFreezeLayout = false;
     mockInputSheetOnSave = null;
     mockDetailSheetOnDelete = null;
     mockDepartureNotices = [];
@@ -865,6 +886,202 @@ describe('HomeScreen first-run raise-to-speak onboarding', () => {
       expect(view.getByTestId('detail-open')).toHaveTextContent(notifiedReminder.id);
     },
   );
+
+  describe('single reminder deletion from the detail sheet', () => {
+    function makeActiveReminder(id: string): Reminder {
+      return {
+        id,
+        title: `予定 ${id}`,
+        allDay: false,
+        targetAt: '2035-05-13T10:00:00.000Z',
+        previousNotifyAt: '2035-05-12T20:00:00.000Z',
+        targetNotifyAt: '2035-05-13T10:00:00.000Z',
+        expiresAt: '2035-05-13T10:00:00.000Z',
+        previousNotificationId: null,
+        targetNotificationId: null,
+        status: 'active',
+        createdAt: '',
+        updatedAt: '',
+      };
+    }
+
+    function pressHardwareBack() {
+      return [...mockBackListeners].some((listener) => Boolean(listener()));
+    }
+
+    function startDeletion(reminder: Reminder) {
+      const state = { settled: false, error: undefined as unknown };
+      const promise = (mockDetailSheetOnDelete?.(reminder) ?? Promise.resolve())
+        .catch((error: unknown) => {
+          state.error = error;
+        })
+        .finally(() => {
+          state.settled = true;
+        });
+      return { state, promise };
+    }
+
+    function expectDeletionLocksReleased() {
+      expect(mockBoardDeleteMotion).toBeNull();
+      expect(mockBoardFreezeLayout).toBe(false);
+      expect(pressHardwareBack()).toBe(false);
+    }
+
+    const visibleReminder = makeActiveReminder('rem-visible');
+    const hiddenReminder = makeActiveReminder('rem-hidden');
+    const laterReminder = makeActiveReminder('rem-later');
+
+    beforeEach(() => {
+      mockSettingsState = makeSettings({
+        raiseToSpeakOnboardingCompleted: true,
+        notificationPermissionIntroSeen: true,
+      });
+      mockReminders = [visibleReminder, hiddenReminder, laterReminder];
+      jest.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+
+    it.each([
+      ['beyond the rendered bubble capacity', ['rem-visible']],
+      ['before the bubble board renders any bubble', []],
+    ])(
+      'deletes an active reminder %s without waiting for a burst that can never finish',
+      async (_label, visibleIds) => {
+        mockBoardVisibleReminderIds = visibleIds;
+        await render(<HomeScreen />);
+
+        let deletion!: ReturnType<typeof startDeletion>;
+        await act(async () => {
+          deletion = startDeletion(hiddenReminder);
+        });
+
+        expect(deletion.state).toEqual({ settled: true, error: undefined });
+        expect(mockDeleteReminder).toHaveBeenCalledWith('rem-hidden', { deferCache: true });
+        expect(mockRemoveReminder).toHaveBeenCalledWith('rem-hidden');
+        expect(mockRefreshReminders).toHaveBeenCalledWith({ silent: true });
+        expect(mockRecordBubbleCompleted).toHaveBeenCalledTimes(1);
+        expectDeletionLocksReleased();
+
+        let nextDeletion!: ReturnType<typeof startDeletion>;
+        await act(async () => {
+          nextDeletion = startDeletion(laterReminder);
+        });
+        expect(nextDeletion.state.settled).toBe(true);
+        expect(mockDeleteReminder).toHaveBeenCalledWith('rem-later', { deferCache: true });
+        expect(mockRemoveReminder).toHaveBeenCalledWith('rem-later');
+      },
+    );
+
+    it('keeps the burst animation path for a reminder whose bubble is rendered', async () => {
+      mockBoardVisibleReminderIds = ['rem-visible'];
+      await render(<HomeScreen />);
+
+      let deletion!: ReturnType<typeof startDeletion>;
+      await act(async () => {
+        deletion = startDeletion(visibleReminder);
+      });
+
+      expect(mockBoardDeleteMotion).toEqual({ reminderId: 'rem-visible', phase: 'bursting' });
+      expect(mockBoardFreezeLayout).toBe(true);
+      expect(mockDeleteReminder).toHaveBeenCalledWith('rem-visible', { deferCache: true });
+      expect(deletion.state.settled).toBe(false);
+      expect(mockRemoveReminder).not.toHaveBeenCalled();
+      expect(pressHardwareBack()).toBe(true);
+
+      await act(async () => {
+        mockBoardOnDeleteMotionComplete?.('rem-visible', 'bursting');
+        await deletion.promise;
+      });
+
+      expect(deletion.state).toEqual({ settled: true, error: undefined });
+      expect(mockRemoveReminder).toHaveBeenCalledWith('rem-visible');
+      expect(mockRefreshReminders).toHaveBeenCalledWith({ silent: true });
+      expectDeletionLocksReleased();
+    });
+
+    it('finishes the burst wait when the bubble stops rendering mid-motion', async () => {
+      mockBoardVisibleReminderIds = ['rem-visible'];
+      const view = await render(<HomeScreen />);
+
+      let deletion!: ReturnType<typeof startDeletion>;
+      await act(async () => {
+        deletion = startDeletion(visibleReminder);
+      });
+      expect(mockBoardDeleteMotion).toEqual({ reminderId: 'rem-visible', phase: 'bursting' });
+      expect(deletion.state.settled).toBe(false);
+
+      mockBoardVisibleReminderIds = [];
+      await view.rerender(<HomeScreen />);
+      await act(async () => {
+        await deletion.promise;
+      });
+
+      expect(deletion.state).toEqual({ settled: true, error: undefined });
+      expect(mockRemoveReminder).toHaveBeenCalledWith('rem-visible');
+      expectDeletionLocksReleased();
+    });
+
+    it('restores a rendered bubble and releases every deletion lock when deletion fails', async () => {
+      mockBoardVisibleReminderIds = ['rem-visible'];
+      mockDeleteReminder.mockRejectedValueOnce(new Error('db failed'));
+      await render(<HomeScreen />);
+
+      let deletion!: ReturnType<typeof startDeletion>;
+      await act(async () => {
+        deletion = startDeletion(visibleReminder);
+      });
+      await act(async () => {
+        mockBoardOnDeleteMotionComplete?.('rem-visible', 'bursting');
+      });
+      expect(mockBoardDeleteMotion).toEqual({ reminderId: 'rem-visible', phase: 'restoring' });
+      expect(deletion.state.settled).toBe(false);
+
+      await act(async () => {
+        mockBoardOnDeleteMotionComplete?.('rem-visible', 'restoring');
+        await deletion.promise;
+      });
+
+      expect(deletion.state.settled).toBe(true);
+      expect(deletion.state.error).toEqual(new Error('db failed'));
+      expect(mockRemoveReminder).not.toHaveBeenCalled();
+      expectDeletionLocksReleased();
+
+      await act(async () => {
+        startDeletion(visibleReminder);
+      });
+      expect(mockDeleteReminder).toHaveBeenCalledTimes(2);
+      expect(mockBoardDeleteMotion).toEqual({ reminderId: 'rem-visible', phase: 'bursting' });
+    });
+
+    it.each([
+      ['rejects', () => mockDeleteReminder.mockRejectedValueOnce(new Error('db failed'))],
+      ['finds no row', () => mockDeleteReminder.mockResolvedValueOnce(false)],
+    ])(
+      'rejects without a motion and releases every deletion lock when hidden deletion %s',
+      async (_label, arrangeFailure) => {
+        mockBoardVisibleReminderIds = ['rem-visible'];
+        arrangeFailure();
+        await render(<HomeScreen />);
+
+        let deletion!: ReturnType<typeof startDeletion>;
+        await act(async () => {
+          deletion = startDeletion(hiddenReminder);
+        });
+
+        expect(deletion.state.settled).toBe(true);
+        expect(deletion.state.error).toBeInstanceOf(Error);
+        expect(mockRemoveReminder).not.toHaveBeenCalled();
+        expect(mockRecordBubbleCompleted).not.toHaveBeenCalled();
+        expectDeletionLocksReleased();
+
+        let retry!: ReturnType<typeof startDeletion>;
+        await act(async () => {
+          retry = startDeletion(hiddenReminder);
+        });
+        expect(retry.state).toEqual({ settled: true, error: undefined });
+        expect(mockRemoveReminder).toHaveBeenCalledWith('rem-hidden');
+      },
+    );
+  });
 
   it('opens an expired reminder detail sheet from a view intent after onboarding closes', async () => {
     const expiredReminder: Reminder = {

@@ -74,6 +74,10 @@ function makeDeleteMotionKey(reminderId: string, phase: BubbleDeleteMotionPhase)
   return `${reminderId}:${phase}`;
 }
 
+function getDeleteMotionKeyReminderId(key: string) {
+  return key.slice(0, key.lastIndexOf(':'));
+}
+
 const dueLegendItems = [
   { label: '今日', color: bubbleDueColors.today },
   { label: '明日', color: bubbleDueColors.tomorrow },
@@ -495,7 +499,16 @@ export function HomeScreen() {
   );
 
   const handleVisibleReminderIdsChange = useCallback((ids: string[]) => {
-    visibleReminderIdsRef.current = new Set(ids);
+    const visibleIds = new Set(ids);
+    visibleReminderIdsRef.current = visibleIds;
+
+    // 描画されなくなった泡は完了を通知できないため、その泡の待機をここで解放する。
+    for (const [key, resolve] of deleteMotionWaitersRef.current) {
+      if (visibleIds.has(getDeleteMotionKeyReminderId(key))) continue;
+
+      deleteMotionWaitersRef.current.delete(key);
+      resolve();
+    }
   }, []);
 
   const toggleSelectAll = useCallback(() => {
@@ -759,6 +772,14 @@ export function HomeScreen() {
       new Promise<void>((resolve) => {
         const key = makeDeleteMotionKey(reminderId, phase);
         deleteMotionWaitersRef.current.get(key)?.();
+        deleteMotionWaitersRef.current.delete(key);
+
+        // 描画されていない泡はモーション完了を通知しないため待たない。
+        if (!visibleReminderIdsRef.current.has(reminderId)) {
+          resolve();
+          return;
+        }
+
         deleteMotionWaitersRef.current.set(key, resolve);
       }),
     [],
@@ -850,42 +871,55 @@ export function HomeScreen() {
           setSelectedReminderId((current) => (current === reminder.id ? null : current));
           return;
         }
-        setDeleteMotion({ reminderId: reminder.id, phase: 'bursting' });
-        const [deleteResult] = await Promise.allSettled([
-          deleteReminder(reminder.id, { deferCache: true }),
-          waitForDeleteMotion(reminder.id, 'bursting'),
-        ]);
 
-        if (!isMountedRef.current) {
-          return;
-        }
-
-        const deleteError =
-          deleteResult.status === 'rejected'
-            ? deleteResult.reason
-            : deleteResult.value
-              ? null
-              : new Error('Reminder was not found');
-
-        if (deleteError) {
-          setDeleteMotion({ reminderId: reminder.id, phase: 'restoring' });
-          await waitForDeleteMotion(reminder.id, 'restoring');
+        // 泡ボード外（表示上限超過・狭幅・計測前など）の予定は、通知や Widget から詳細を開いても
+        // 泡が描画されておらず完了通知が届かないため、bursting を待たずに削除する。
+        const shouldAnimate = visibleReminderIdsRef.current.has(reminder.id);
+        try {
+          if (shouldAnimate) {
+            setDeleteMotion({ reminderId: reminder.id, phase: 'bursting' });
+          }
+          const [deleteResult] = await Promise.allSettled([
+            deleteReminder(reminder.id, { deferCache: true }),
+            shouldAnimate ? waitForDeleteMotion(reminder.id, 'bursting') : Promise.resolve(),
+          ]);
 
           if (!isMountedRef.current) {
             return;
           }
 
-          setDeleteMotion(null);
-          console.warn('Failed to delete reminder', deleteError);
-          throw deleteError;
-        }
+          const deleteError =
+            deleteResult.status === 'rejected'
+              ? deleteResult.reason
+              : deleteResult.value
+                ? null
+                : new Error('Reminder was not found');
 
-        analytics.captureReminderDeleted({ surface: 'home', count: 1 });
-        setSelectedReminderId((current) => (current === reminder.id ? null : current));
-        removeReminder(reminder.id);
-        setDeleteMotion(null);
-        void refresh({ silent: true });
-        void storeReview?.recordBubbleCompleted();
+          if (deleteError) {
+            if (shouldAnimate) {
+              setDeleteMotion({ reminderId: reminder.id, phase: 'restoring' });
+              await waitForDeleteMotion(reminder.id, 'restoring');
+
+              if (!isMountedRef.current) {
+                return;
+              }
+            }
+
+            console.warn('Failed to delete reminder', deleteError);
+            throw deleteError;
+          }
+
+          analytics.captureReminderDeleted({ surface: 'home', count: 1 });
+          setSelectedReminderId((current) => (current === reminder.id ? null : current));
+          removeReminder(reminder.id);
+          void refresh({ silent: true });
+          void storeReview?.recordBubbleCompleted();
+        } finally {
+          // 成功・失敗・例外のいずれでも泡の固定（freezeLayout）とモーション状態を残さない。
+          if (shouldAnimate && isMountedRef.current) {
+            setDeleteMotion(null);
+          }
+        }
       } finally {
         isReminderDeletionInProgressRef.current = false;
       }

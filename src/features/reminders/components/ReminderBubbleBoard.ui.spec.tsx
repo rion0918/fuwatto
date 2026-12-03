@@ -193,6 +193,50 @@ describe('ReminderBubbleBoard', () => {
     );
   });
 
+  it('reports no visible reminder ids while bubbles are not rendered', async () => {
+    const reminders = Array.from({ length: 3 }, (_, index) =>
+      makeReminder({ id: `rendered-${index}`, title: '予定' }),
+    );
+    const onVisibleReminderIdsChange = jest.fn();
+    const view = await render(
+      <ReminderBubbleBoard
+        reminders={reminders}
+        verticalLayoutMode="homeTimeline"
+        onVisibleReminderIdsChange={onVisibleReminderIdsChange}
+      />,
+    );
+    expect(onVisibleReminderIdsChange).toHaveBeenLastCalledWith([]);
+
+    await fireEvent(view.getByTestId('reminder-bubble-board'), 'layout', {
+      nativeEvent: { layout: { width: 390, height: 622 } },
+    });
+    const renderedIds = reminders.map(({ id }) => id);
+    expect(onVisibleReminderIdsChange).toHaveBeenLastCalledWith(renderedIds);
+
+    for (const props of [{ loading: true }, { error: '読み込みに失敗しました' }]) {
+      await view.rerender(
+        <ReminderBubbleBoard
+          reminders={reminders}
+          verticalLayoutMode="homeTimeline"
+          onVisibleReminderIdsChange={onVisibleReminderIdsChange}
+          {...props}
+        />,
+      );
+      expect(view.queryByLabelText(/^bubble-rendered-/)).not.toBeOnTheScreen();
+      expect(onVisibleReminderIdsChange).toHaveBeenLastCalledWith([]);
+    }
+
+    await view.rerender(
+      <ReminderBubbleBoard
+        reminders={reminders}
+        verticalLayoutMode="homeTimeline"
+        onVisibleReminderIdsChange={onVisibleReminderIdsChange}
+      />,
+    );
+    expect(view.getAllByLabelText(/^bubble-rendered-/)).toHaveLength(3);
+    expect(onVisibleReminderIdsChange).toHaveBeenLastCalledWith(renderedIds);
+  });
+
   it('commits the first measured layout even when the board starts frozen', async () => {
     const view = await render(<ReminderBubbleBoard reminders={[makeReminder()]} freezeLayout />);
     await fireEvent(view.getByTestId('reminder-bubble-board'), 'layout', {

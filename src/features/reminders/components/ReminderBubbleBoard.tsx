@@ -435,9 +435,14 @@ export const ReminderBubbleBoard = memo(function ReminderBubbleBoard({
     [bubbleLayouts],
   );
   const { overflowCount } = boardLayout;
+  const boardReady = boardSize.width > 0 && boardSize.height > 0;
+  // 読み込み中・エラー・空・計測前は泡を描画しないため、削除モーションの待機対象にもしない。
+  const rendersBubbleLayouts = !loading && !error && reminders.length > 0 && boardReady;
   useEffect(() => {
-    onVisibleReminderIdsChange?.(visibleReminders.map((reminder) => reminder.id));
-  }, [onVisibleReminderIdsChange, visibleReminders]);
+    onVisibleReminderIdsChange?.(
+      rendersBubbleLayouts ? visibleReminders.map((reminder) => reminder.id) : [],
+    );
+  }, [onVisibleReminderIdsChange, rendersBubbleLayouts, visibleReminders]);
   useEffect(() => {
     const timer = setTimeout(() => {
       setColorReferenceDate(new Date());
@@ -467,7 +472,6 @@ export const ReminderBubbleBoard = memo(function ReminderBubbleBoard({
     },
     [boardContentMode, freezeLayout],
   );
-  const boardReady = boardSize.width > 0 && boardSize.height > 0;
   const emptyMetrics = resolveEmptyBoardMetrics(boardSize);
 
   if (loading) {
