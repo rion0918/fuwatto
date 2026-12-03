@@ -95,6 +95,10 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
     previous: UnpersistedNotificationRecord[];
     target: UnpersistedNotificationRecord[];
   };
+  type InvalidatedDbNotificationIds = {
+    previous?: string;
+    target?: string;
+  };
   type OsCancellationResult = {
     remainingIds: ReminderNotificationIds;
     cancelledPrevious: boolean;
@@ -103,11 +107,37 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
     hasCancellationError: boolean;
   };
   const unpersistedNotificationsByReminderId = new Map<string, UnpersistedReminderNotifications>();
+  const invalidatedDbNotificationIdsByReminderId = new Map<string, InvalidatedDbNotificationIds>();
 
   function enqueueNotificationSync<T>(task: () => Promise<T>): Promise<T> {
     const next = notificationSyncQueue.then(task, task);
     notificationSyncQueue = next.catch(() => {});
     return next;
+  }
+
+  function trackInvalidatedDbNotificationId(
+    reminderId: string,
+    slot: NotificationSlot,
+    notificationId: string,
+  ): void {
+    const existing = invalidatedDbNotificationIdsByReminderId.get(reminderId) ?? {};
+    existing[slot] = notificationId;
+    invalidatedDbNotificationIdsByReminderId.set(reminderId, existing);
+  }
+
+  function clearInvalidatedDbNotificationId(reminderId: string, slot: NotificationSlot): void {
+    const existing = invalidatedDbNotificationIdsByReminderId.get(reminderId);
+    if (!existing || existing[slot] === undefined) return;
+    delete existing[slot];
+    if (existing.previous === undefined && existing.target === undefined) {
+      invalidatedDbNotificationIdsByReminderId.delete(reminderId);
+    } else {
+      invalidatedDbNotificationIdsByReminderId.set(reminderId, existing);
+    }
+  }
+
+  function clearInvalidatedDbNotificationIds(reminderId: string): void {
+    invalidatedDbNotificationIdsByReminderId.delete(reminderId);
   }
 
   function trackUnpersistedNotification(
@@ -214,8 +244,14 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
     const isFuture = new Date(expectedNotifyAt).getTime() > referenceNow.getTime();
     const currentDbId =
       slot === 'target' ? reminder.targetNotificationId : reminder.previousNotificationId;
+    const invalidatedDbId = invalidatedDbNotificationIdsByReminderId.get(reminder.id)?.[slot];
+    if (invalidatedDbId !== undefined && currentDbId !== invalidatedDbId) {
+      clearInvalidatedDbNotificationId(reminder.id, slot);
+    }
+    const dbIdIsInvalidated = currentDbId !== null && invalidatedDbId === currentDbId;
     const slotNeedsLiveNotification =
       currentDbId === null ||
+      dbIdIsInvalidated ||
       (scheduledNotificationIds !== null && !scheduledNotificationIds.has(currentDbId));
 
     const adoptCandidate =
@@ -270,6 +306,7 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
             });
       if (updated) {
         reminder = updated;
+        clearInvalidatedDbNotificationId(reminder.id, slot);
         setUnpersistedSlotRecords(reminder.id, slot, keptRecords);
         return {
           reminder,
@@ -459,6 +496,12 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
       const persisted = await reminders.updateNotificationIds(targetReminder.id, nextIds);
       if (!persisted) {
         throw new Error('Reminder notification ids could not be persisted');
+      }
+      if (cancelledSlots.previous) {
+        clearInvalidatedDbNotificationId(targetReminder.id, 'previous');
+      }
+      if (cancelledSlots.target) {
+        clearInvalidatedDbNotificationId(targetReminder.id, 'target');
       }
     } catch (persistError) {
       await cleanupUnpersistedRestoredNotifications(
@@ -696,12 +739,25 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
             scheduled += targetReconcile.scheduledDelta;
             remaining += targetReconcile.remainingDelta;
 
+            const invalidatedTargetId = invalidatedDbNotificationIdsByReminderId.get(
+              reminder.id,
+            )?.target;
+            if (
+              invalidatedTargetId !== undefined &&
+              reminder.targetNotificationId !== invalidatedTargetId
+            ) {
+              clearInvalidatedDbNotificationId(reminder.id, 'target');
+            }
             const targetIsFuture =
               new Date(reminder.targetNotifyAt).getTime() > referenceNow.getTime();
+            const targetInvalidatedInDb =
+              reminder.targetNotificationId !== null &&
+              reminder.targetNotificationId === invalidatedTargetId;
             const targetMissingFromOs =
               reminder.targetNotificationId !== null &&
-              scheduledNotificationIds !== null &&
-              !scheduledNotificationIds.has(reminder.targetNotificationId);
+              ((scheduledNotificationIds !== null &&
+                !scheduledNotificationIds.has(reminder.targetNotificationId)) ||
+                targetInvalidatedInDb);
 
             if (
               !targetReconcile.handled &&
@@ -733,6 +789,7 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
                   }
                   if (updated) {
                     reminder = updated;
+                    clearInvalidatedDbNotificationId(reminder.id, 'target');
                     scheduled += 1;
                   } else {
                     await notifications.cancelOne(targetResult.notificationId);
@@ -748,6 +805,7 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
                       });
                       if (cleared) {
                         reminder = cleared;
+                        clearInvalidatedDbNotificationId(reminder.id, 'target');
                       }
                     } catch (clearError) {
                       console.warn('Failed to clear missing target notification id', clearError);
@@ -773,12 +831,25 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
             scheduled += previousReconcile.scheduledDelta;
             remaining += previousReconcile.remainingDelta;
 
+            const invalidatedPreviousId = invalidatedDbNotificationIdsByReminderId.get(
+              reminder.id,
+            )?.previous;
+            if (
+              invalidatedPreviousId !== undefined &&
+              reminder.previousNotificationId !== invalidatedPreviousId
+            ) {
+              clearInvalidatedDbNotificationId(reminder.id, 'previous');
+            }
             const previousIsFuture =
               new Date(reminder.previousNotifyAt).getTime() > referenceNow.getTime();
+            const previousInvalidatedInDb =
+              reminder.previousNotificationId !== null &&
+              reminder.previousNotificationId === invalidatedPreviousId;
             const previousMissingFromOs =
               reminder.previousNotificationId !== null &&
-              scheduledNotificationIds !== null &&
-              !scheduledNotificationIds.has(reminder.previousNotificationId);
+              ((scheduledNotificationIds !== null &&
+                !scheduledNotificationIds.has(reminder.previousNotificationId)) ||
+                previousInvalidatedInDb);
 
             if (
               !previousReconcile.handled &&
@@ -808,6 +879,7 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
                 }
                 if (updated) {
                   reminder = updated;
+                  clearInvalidatedDbNotificationId(reminder.id, 'previous');
                   scheduled += 1;
                 } else {
                   await notifications.cancelOne(previousResult.notificationId);
@@ -822,6 +894,7 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
                     });
                     if (cleared) {
                       reminder = cleared;
+                      clearInvalidatedDbNotificationId(reminder.id, 'previous');
                     }
                   } catch (clearError) {
                     console.warn('Failed to clear missing previous notification id', clearError);
@@ -866,6 +939,15 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
               if (keptRecords.length > 0) {
                 remaining += 1;
               }
+            }
+          }
+        }
+
+        if (invalidatedDbNotificationIdsByReminderId.size > 0) {
+          const activeIds = new Set(activeReminders.map((item) => item.id));
+          for (const trackedReminderId of [...invalidatedDbNotificationIdsByReminderId.keys()]) {
+            if (!activeIds.has(trackedReminderId)) {
+              invalidatedDbNotificationIdsByReminderId.delete(trackedReminderId);
             }
           }
         }
@@ -1101,6 +1183,7 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
         await cancelTrackedUnpersistedNotifications(id);
         await notifications.cancel(reminder);
         await reminders.deleteById(id);
+        clearInvalidatedDbNotificationIds(id);
         await widget.sync();
         return true;
       });
@@ -1175,6 +1258,7 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
         }
         const deletedIds = remindersToDelete.map((reminder) => reminder.id);
         await reminders.deleteMany(deletedIds);
+        deletedIds.forEach(clearInvalidatedDbNotificationIds);
         await widget.sync();
         return deletedIds;
       });
@@ -1202,7 +1286,15 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
           try {
             // Keep recovery possible with the existing reminder even if saving the update fails.
             await reminders.updateNotificationIds(id, remainingIds);
+            if (cancelledPrevious) clearInvalidatedDbNotificationId(id, 'previous');
+            if (cancelledTarget) clearInvalidatedDbNotificationId(id, 'target');
           } catch (clearError) {
+            if (cancelledPrevious && reminder.previousNotificationId !== null) {
+              trackInvalidatedDbNotificationId(id, 'previous', reminder.previousNotificationId);
+            }
+            if (cancelledTarget && reminder.targetNotificationId !== null) {
+              trackInvalidatedDbNotificationId(id, 'target', reminder.targetNotificationId);
+            }
             await restoreCancelledSlotsForTitleUpdate(
               reminder,
               {
@@ -1330,6 +1422,7 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
           status: 'active',
         });
         if (!persistedReminder) return null;
+        clearInvalidatedDbNotificationIds(id);
 
         let notification = schedulingFailedResult;
         try {

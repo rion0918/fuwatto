@@ -2279,6 +2279,273 @@ test('retryPendingNotifications confirms cancellation before rescheduling unpers
   );
 });
 
+test('retryPendingNotifications recovers invalidated old DB notification id without OS inspection while preserving live uncancelled slots and blocking duplicates while cleanup cancel fails', async () => {
+  const now = new Date(2026, 11, 2, 9);
+  const targetAt = new Date(2026, 11, 4, 10).toISOString();
+  const previousNotifyAt = new Date(2026, 11, 3, 20).toISOString();
+
+  for (const failedSlot of ['previous', 'target'] as const) {
+    const cancelledSlot = failedSlot === 'previous' ? 'target' : 'previous';
+    const liveOldId = failedSlot === 'previous' ? 'old-previous' : 'old-target';
+    const invalidatedOldId = cancelledSlot === 'target' ? 'old-target' : 'old-previous';
+    const restoredId = `restored-${cancelledSlot}`;
+    const recoveredId = `recovered-${cancelledSlot}`;
+    const events: string[] = [];
+    const dependencies = makeDependencies(events);
+
+    await dependencies.reminders.insert({
+      ...reminder,
+      title: '旧題',
+      targetAt,
+      targetNotifyAt: targetAt,
+      expiresAt: targetAt,
+      previousNotifyAt,
+    });
+    await dependencies.reminders.updateNotificationIds(reminder.id, {
+      previousNotificationId: 'old-previous',
+      targetNotificationId: 'old-target',
+    });
+
+    const scheduled = new Map<string, { slot: 'previous' | 'target'; title: string }>([
+      ['old-previous', { slot: 'previous', title: '旧題' }],
+      ['old-target', { slot: 'target', title: '旧題' }],
+    ]);
+    const dbClearError = new Error('SQLITE_BUSY on id clear');
+    const originalUpdateIds = dependencies.reminders.updateNotificationIds;
+    let failAllIdWrites = true;
+    dependencies.reminders.updateNotificationIds = async (id, ids) => {
+      if (failAllIdWrites) {
+        throw dbClearError;
+      }
+      return originalUpdateIds(id, ids);
+    };
+
+    let rejectRestoredCancel = true;
+    dependencies.notifications.cancelOne = async (id) => {
+      if (id === liveOldId) {
+        throw new Error(`${failedSlot} cancellation failed`);
+      }
+      if (id === restoredId && rejectRestoredCancel) {
+        throw new Error(`cleanup cancel failed: ${restoredId}`);
+      }
+      if (id) scheduled.delete(id);
+    };
+    dependencies.notifications.getScheduledNotificationIds = undefined;
+
+    const targetCalls: { title: string; permissionMode: string | undefined }[] = [];
+    const previousCalls: { title: string; permissionMode: string | undefined }[] = [];
+    dependencies.notifications.scheduleTarget = async (candidate, options) => {
+      targetCalls.push({ title: candidate.title, permissionMode: options.permissionMode });
+      const id =
+        cancelledSlot === 'target'
+          ? targetCalls.length === 1
+            ? restoredId
+            : recoveredId
+          : 'unexpected-target';
+      scheduled.set(id, { slot: 'target', title: candidate.title });
+      return { status: 'scheduled', notificationId: id };
+    };
+    dependencies.notifications.schedulePrevious = async (candidate, options) => {
+      previousCalls.push({ title: candidate.title, permissionMode: options.permissionMode });
+      const id =
+        cancelledSlot === 'previous'
+          ? previousCalls.length === 1
+            ? restoredId
+            : recoveredId
+          : 'unexpected-previous';
+      scheduled.set(id, { slot: 'previous', title: candidate.title });
+      return { status: 'scheduled', notificationId: id };
+    };
+
+    const useCases = createReminderUseCases(dependencies);
+    await assert.rejects(useCases.updateTitle(reminder.id, '新題', { now }), (error) => {
+      assert.equal(error, dbClearError, failedSlot);
+      return true;
+    });
+
+    // DB still holds both old IDs (one invalidated on OS, one still live on OS),
+    // while OS holds the live old slot plus the uncancelled restored notification.
+    const afterFailure = await dependencies.reminders.getById(reminder.id);
+    assert.equal(afterFailure?.title, '旧題', failedSlot);
+    assert.equal(afterFailure?.previousNotificationId, 'old-previous', failedSlot);
+    assert.equal(afterFailure?.targetNotificationId, 'old-target', failedSlot);
+    assert.deepEqual(
+      scheduled,
+      new Map([
+        [liveOldId, { slot: failedSlot, title: '旧題' }],
+        [restoredId, { slot: cancelledSlot, title: '旧題' }],
+      ]),
+      failedSlot,
+    );
+
+    // 1) While cleanup cancel keeps failing and OS inspection is unavailable:
+    //    do not double-schedule either slot and keep counting remaining.
+    failAllIdWrites = false;
+    const blockedRetry = await useCases.retryPendingNotifications(now);
+    assert.deepEqual(blockedRetry, { scheduled: 0, remaining: 1 }, failedSlot);
+    assert.equal((cancelledSlot === 'target' ? targetCalls : previousCalls).length, 1, failedSlot);
+    assert.equal((failedSlot === 'target' ? targetCalls : previousCalls).length, 0, failedSlot);
+    assert.deepEqual(
+      scheduled,
+      new Map([
+        [liveOldId, { slot: failedSlot, title: '旧題' }],
+        [restoredId, { slot: cancelledSlot, title: '旧題' }],
+      ]),
+      failedSlot,
+    );
+
+    // 2) Once restored notification cancellation succeeds without OS inspection:
+    //    re-schedule ONLY the invalidated slot once, persist the new ID, and never duplicate the live slot.
+    rejectRestoredCancel = false;
+    const recoveredRetry = await useCases.retryPendingNotifications(now);
+    assert.deepEqual(recoveredRetry, { scheduled: 1, remaining: 0 }, failedSlot);
+    assert.deepEqual(
+      cancelledSlot === 'target' ? targetCalls : previousCalls,
+      [
+        { title: '旧題', permissionMode: 'check-only' },
+        { title: '旧題', permissionMode: 'check-only' },
+      ],
+      failedSlot,
+    );
+    assert.deepEqual(failedSlot === 'target' ? targetCalls : previousCalls, [], failedSlot);
+
+    const afterRetry = await dependencies.reminders.getById(reminder.id);
+    assert.equal(
+      cancelledSlot === 'target'
+        ? afterRetry?.targetNotificationId
+        : afterRetry?.previousNotificationId,
+      recoveredId,
+      failedSlot,
+    );
+    assert.notEqual(
+      cancelledSlot === 'target'
+        ? afterRetry?.targetNotificationId
+        : afterRetry?.previousNotificationId,
+      invalidatedOldId,
+      failedSlot,
+    );
+    assert.equal(
+      failedSlot === 'target'
+        ? afterRetry?.targetNotificationId
+        : afterRetry?.previousNotificationId,
+      liveOldId,
+      failedSlot,
+    );
+    assert.deepEqual(
+      scheduled,
+      new Map([
+        [liveOldId, { slot: failedSlot, title: '旧題' }],
+        [recoveredId, { slot: cancelledSlot, title: '旧題' }],
+      ]),
+      failedSlot,
+    );
+
+    // 3) Subsequent retry is a no-op with zero duplicates.
+    assert.deepEqual(
+      await useCases.retryPendingNotifications(now),
+      { scheduled: 0, remaining: 0 },
+      failedSlot,
+    );
+    assert.equal((cancelledSlot === 'target' ? targetCalls : previousCalls).length, 2, failedSlot);
+    assert.equal((failedSlot === 'target' ? targetCalls : previousCalls).length, 0, failedSlot);
+  }
+});
+
+test('retryPendingNotifications discards invalidated old DB id tracking when DB later contains a different valid id', async () => {
+  const now = new Date(2026, 11, 2, 9);
+  const targetAt = new Date(2026, 11, 4, 10).toISOString();
+  const previousNotifyAt = new Date(2026, 11, 3, 20).toISOString();
+  const events: string[] = [];
+  const dependencies = makeDependencies(events);
+
+  await dependencies.reminders.insert({
+    ...reminder,
+    title: '旧題',
+    targetAt,
+    targetNotifyAt: targetAt,
+    expiresAt: targetAt,
+    previousNotifyAt,
+  });
+  await dependencies.reminders.updateNotificationIds(reminder.id, {
+    previousNotificationId: 'old-previous',
+    targetNotificationId: 'old-target',
+  });
+
+  const scheduled = new Map<string, { slot: 'previous' | 'target'; title: string }>([
+    ['old-previous', { slot: 'previous', title: '旧題' }],
+    ['old-target', { slot: 'target', title: '旧題' }],
+  ]);
+  const dbClearError = new Error('SQLITE_BUSY on id clear');
+  const originalUpdateIds = dependencies.reminders.updateNotificationIds;
+  let failAllIdWrites = true;
+  dependencies.reminders.updateNotificationIds = async (id, ids) => {
+    if (failAllIdWrites) {
+      throw dbClearError;
+    }
+    return originalUpdateIds(id, ids);
+  };
+  let rejectRestoredCancel = true;
+  dependencies.notifications.cancelOne = async (id) => {
+    if ((id === 'restored-previous' || id === 'restored-target') && rejectRestoredCancel) {
+      throw new Error(`cleanup cancel failed: ${id}`);
+    }
+    if (id) scheduled.delete(id);
+  };
+  dependencies.notifications.getScheduledNotificationIds = undefined;
+
+  const targetCalls: { title: string; permissionMode: string | undefined }[] = [];
+  const previousCalls: { title: string; permissionMode: string | undefined }[] = [];
+  dependencies.notifications.scheduleTarget = async (candidate, options) => {
+    targetCalls.push({ title: candidate.title, permissionMode: options.permissionMode });
+    const id = targetCalls.length === 1 ? 'restored-target' : 'recovered-target';
+    scheduled.set(id, { slot: 'target', title: candidate.title });
+    return { status: 'scheduled', notificationId: id };
+  };
+  dependencies.notifications.schedulePrevious = async (candidate, options) => {
+    previousCalls.push({ title: candidate.title, permissionMode: options.permissionMode });
+    const id = previousCalls.length === 1 ? 'restored-previous' : 'recovered-previous';
+    scheduled.set(id, { slot: 'previous', title: candidate.title });
+    return { status: 'scheduled', notificationId: id };
+  };
+
+  const useCases = createReminderUseCases(dependencies);
+  await assert.rejects(useCases.updateTitle(reminder.id, '新題', { now }), (error) => {
+    assert.equal(error, dbClearError);
+    return true;
+  });
+
+  // Later, another valid notification id is persisted for the target slot in DB while previous still holds old-previous.
+  failAllIdWrites = false;
+  await originalUpdateIds(reminder.id, {
+    previousNotificationId: 'old-previous',
+    targetNotificationId: 'valid-target-from-other-flow',
+  });
+  scheduled.set('valid-target-from-other-flow', { slot: 'target', title: '旧題' });
+
+  rejectRestoredCancel = false;
+  const recovered = await useCases.retryPendingNotifications(now);
+  assert.deepEqual(recovered, { scheduled: 1, remaining: 0 });
+  assert.deepEqual(targetCalls, [{ title: '旧題', permissionMode: 'check-only' }]);
+  assert.deepEqual(previousCalls, [
+    { title: '旧題', permissionMode: 'check-only' },
+    { title: '旧題', permissionMode: 'check-only' },
+  ]);
+
+  const afterRetry = await dependencies.reminders.getById(reminder.id);
+  assert.equal(afterRetry?.targetNotificationId, 'valid-target-from-other-flow');
+  assert.equal(afterRetry?.previousNotificationId, 'recovered-previous');
+  assert.deepEqual(
+    scheduled,
+    new Map([
+      ['valid-target-from-other-flow', { slot: 'target', title: '旧題' }],
+      ['recovered-previous', { slot: 'previous', title: '旧題' }],
+    ]),
+  );
+
+  // Even if DB later reverted to old-target, the stale invalidated tracker was already discarded.
+  assert.deepEqual(await useCases.retryPendingNotifications(now), { scheduled: 0, remaining: 0 });
+});
+
 test('schedule update retains the old date and live notification on partial cancellation', async () => {
   const now = new Date(2026, 11, 2, 9);
   const oldTarget = new Date(2026, 11, 4, 10).toISOString();
