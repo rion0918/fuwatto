@@ -93,7 +93,7 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
   async function cancelExistingNotificationsForUpdate(
     id: string,
     reminder: Reminder,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const [previousCancellation, targetCancellation] = await Promise.allSettled([
       reminder.previousNotificationId
         ? notifications.cancelOne(reminder.previousNotificationId)
@@ -108,15 +108,58 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
       targetNotificationId:
         targetCancellation.status === 'rejected' ? reminder.targetNotificationId : null,
     };
-    if (
+    const clearedAny =
       remainingIds.previousNotificationId !== reminder.previousNotificationId ||
-      remainingIds.targetNotificationId !== reminder.targetNotificationId
-    ) {
+      remainingIds.targetNotificationId !== reminder.targetNotificationId;
+    if (clearedAny) {
       // Keep recovery possible with the existing reminder even if saving the update fails.
       await reminders.updateNotificationIds(id, remainingIds);
     }
     if (previousCancellation.status === 'rejected') throw previousCancellation.reason;
     if (targetCancellation.status === 'rejected') throw targetCancellation.reason;
+    return clearedAny;
+  }
+
+  async function scheduleNotificationsForTitleUpdate(
+    targetReminder: Reminder,
+    now: Date,
+    messages: { cancelFailure: string; refreshFailure: string },
+  ): Promise<Reminder> {
+    let persistedReminder = targetReminder;
+    let scheduledIds: ReminderNotificationIds | null = null;
+    try {
+      if (!isReminderExpired(targetReminder, now)) {
+        const notification = await notifications.schedule(targetReminder, {
+          permissionMode: 'check-only',
+        });
+        const hasReplacement =
+          notification.ids.previousNotificationId !== null ||
+          notification.ids.targetNotificationId !== null;
+
+        if (hasReplacement) {
+          scheduledIds = notification.ids;
+          const reminderWithNotification = await reminders.updateNotificationIds(
+            targetReminder.id,
+            notification.ids,
+          );
+          if (reminderWithNotification) {
+            persistedReminder = reminderWithNotification;
+            scheduledIds = null;
+          } else {
+            throw new Error('Reminder notification ids could not be persisted');
+          }
+        }
+      }
+    } catch (error) {
+      if (scheduledIds) {
+        await notifications.cancel({ ...targetReminder, ...scheduledIds }).catch((cancelError) => {
+          console.warn(messages.cancelFailure, cancelError);
+        });
+      }
+      console.warn(messages.refreshFailure, error);
+    }
+
+    return persistedReminder;
   }
 
   return {
@@ -705,50 +748,39 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
         if (!reminder) return null;
         if (normalizedTitle === reminder.title) return reminder;
 
-        await cancelExistingNotificationsForUpdate(id, reminder);
-
-        const updatedReminder = await reminders.updateTitle(id, normalizedTitle);
-        if (!updatedReminder) return null;
+        const cancelledExistingNotifications = await cancelExistingNotificationsForUpdate(
+          id,
+          reminder,
+        );
 
         const now = options?.now ?? new Date();
-        let persistedReminder = updatedReminder;
-        let scheduledIds: ReminderNotificationIds | null = null;
+        let updatedReminder: Reminder | null;
         try {
-          if (!isReminderExpired(updatedReminder, now)) {
-            const notification = await notifications.schedule(updatedReminder, {
-              permissionMode: 'check-only',
-            });
-            const hasReplacement =
-              notification.ids.previousNotificationId !== null ||
-              notification.ids.targetNotificationId !== null;
-
-            if (hasReplacement) {
-              scheduledIds = notification.ids;
-              const reminderWithNotification = await reminders.updateNotificationIds(
-                updatedReminder.id,
-                notification.ids,
-              );
-              if (reminderWithNotification) {
-                persistedReminder = reminderWithNotification;
-                scheduledIds = null;
-              } else {
-                throw new Error('Reminder notification ids could not be persisted');
-              }
-            }
+          updatedReminder = await reminders.updateTitle(id, normalizedTitle);
+        } catch (saveError) {
+          if (cancelledExistingNotifications) {
+            await scheduleNotificationsForTitleUpdate(
+              {
+                ...reminder,
+                previousNotificationId: null,
+                targetNotificationId: null,
+              },
+              now,
+              {
+                cancelFailure: 'Failed to cancel restored notifications after title update failure',
+                refreshFailure:
+                  'Failed to restore reminder notifications after title update failure',
+              },
+            );
           }
-        } catch (error) {
-          if (scheduledIds) {
-            await notifications
-              .cancel({ ...updatedReminder, ...scheduledIds })
-              .catch((cancelError) => {
-                console.warn(
-                  'Failed to cancel replacement notifications after title update',
-                  cancelError,
-                );
-              });
-          }
-          console.warn('Failed to refresh reminder notifications after title update', error);
+          throw saveError;
         }
+        if (!updatedReminder) return null;
+
+        const persistedReminder = await scheduleNotificationsForTitleUpdate(updatedReminder, now, {
+          cancelFailure: 'Failed to cancel replacement notifications after title update',
+          refreshFailure: 'Failed to refresh reminder notifications after title update',
+        });
 
         await widget.sync();
         return persistedReminder;

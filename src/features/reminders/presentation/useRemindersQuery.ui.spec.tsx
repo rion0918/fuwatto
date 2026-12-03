@@ -145,3 +145,33 @@ test('a failed title update keeps the old title in cache and a later retry appli
   });
   await waitFor(() => expect(result.current.reminders).toEqual([updatedReminder]));
 });
+
+test('a failed title update resyncs cleared notification ids from storage into cache while rethrowing the error', async () => {
+  mockStoredReminders = [activeReminder];
+  const partialFailureReminder: Reminder = {
+    ...activeReminder,
+    previousNotificationId: null,
+  };
+  mockUpdateTitle.mockImplementationOnce(async () => {
+    mockStoredReminders = [partialFailureReminder];
+    throw new Error('target cancellation failed');
+  });
+
+  const { result } = await setup();
+  await waitFor(() => expect(result.current.reminders).toEqual([activeReminder]));
+  const initialReads = mockReadReminders.mock.calls.length;
+
+  await act(async () => {
+    await expect(result.current.updateReminderTitle(activeReminder.id, '新題')).rejects.toThrow(
+      'target cancellation failed',
+    );
+  });
+
+  await waitFor(() => {
+    expect(mockReadReminders.mock.calls.length).toBeGreaterThan(initialReads);
+    expect(result.current.reminders).toEqual([partialFailureReminder]);
+  });
+  expect(result.current.reminders[0]?.title).toBe('旧題');
+  expect(result.current.reminders[0]?.previousNotificationId).toBeNull();
+  expect(result.current.reminders[0]?.targetNotificationId).toBe('old-target');
+});

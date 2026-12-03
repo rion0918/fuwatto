@@ -124,6 +124,8 @@ export function useRemindersQuery() {
       services.reminders.updateTitle(id, title),
     onSuccess: (reminder) => {
       if (reminder) upsertReminder(reminder);
+    },
+    onSettled: () => {
       void reconcile();
     },
   });

@@ -567,6 +567,8 @@ describe('ReminderDetailSheet title editing', () => {
     const initialReminder = makeReminder({
       id: 'reminder-1',
       title: '旧題',
+      previousNotificationId: 'old-previous',
+      targetNotificationId: 'old-target',
       status: 'active',
     });
     const updatedReminder = { ...initialReminder, title: '新題' };
@@ -596,6 +598,15 @@ describe('ReminderDetailSheet title editing', () => {
         expect(view.getByText('タイトルを保存できませんでした')).toBeOnTheScreen();
         expect(view.getByText('旧題')).toBeOnTheScreen();
       });
+
+      await view.rerender(
+        <ReminderDetailSheet
+          {...props}
+          reminder={{ ...initialReminder, previousNotificationId: null }}
+        />,
+      );
+      expect(view.getByText('タイトルを保存できませんでした')).toBeOnTheScreen();
+      expect(view.getByText('旧題')).toBeOnTheScreen();
     } finally {
       warnSpy.mockRestore();
     }
