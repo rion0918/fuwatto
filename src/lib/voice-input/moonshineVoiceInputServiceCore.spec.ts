@@ -6,7 +6,7 @@ import {
   type MoonshineNativeModule,
   type MoonshinePcmStream,
 } from './moonshineVoiceInputServiceCore';
-import type { VoiceInputEvent } from './voiceInputTypes';
+import type { VoiceInputEvent, VoiceInputPermissionResponse } from './voiceInputTypes';
 
 function makeNative() {
   const listeners = new Set<(samples: Float32Array, sampleRate: number) => void>();
@@ -103,6 +103,99 @@ test('Moonshine is unavailable below the Android voice-input API level', async (
     canAskAgain: false,
   });
   assert.equal(fake.calls.createEngine, 0);
+});
+
+for (const cancel of ['abort', 'releaseForBackground'] as const) {
+  test(`Moonshine ${cancel} prevents recording while availability is being checked`, async () => {
+    const permission = Promise.withResolvers<VoiceInputPermissionResponse>();
+    const fake = makeNative();
+    const service = createMoonshineVoiceInputService({
+      native: fake.native,
+      apiLevel: 35,
+      permissions: { get: () => permission.promise, request: () => permission.promise },
+    });
+    const events: VoiceInputEvent[] = [];
+    service.subscribe((event) => events.push(event));
+
+    const start = service.start();
+    service[cancel]();
+    permission.resolve({ granted: true, status: 'granted', canAskAgain: true, expires: 'never' });
+    await start;
+
+    assert.equal(fake.calls.createStream, 0);
+    assert.equal(fake.calls.start, 0);
+    assert.deepEqual(events, [
+      { type: 'error', error: 'aborted', message: 'Voice input was cancelled' },
+      { type: 'end' },
+    ]);
+
+    await service.start();
+    assert.equal(fake.calls.start, 1);
+  });
+}
+
+test('Moonshine stops a PCM stream that finishes starting after abort', async () => {
+  const streamStarting = Promise.withResolvers<void>();
+  const allowStart = Promise.withResolvers<void>();
+  const fake = makeNative();
+  const stream = fake.native.createPcmLiveStream();
+  let recording = false;
+  stream.start = async () => {
+    streamStarting.resolve();
+    await allowStart.promise;
+    recording = true;
+  };
+  stream.stop = async () => {
+    recording = false;
+  };
+  const service = makeService(fake.native);
+  const events: VoiceInputEvent[] = [];
+  service.subscribe((event) => events.push(event));
+
+  const start = service.start();
+  await streamStarting.promise;
+  service.abort();
+  allowStart.resolve();
+  await start;
+
+  assert.equal(recording, false);
+  assert.deepEqual(events, [
+    { type: 'error', error: 'aborted', message: 'Voice input was cancelled' },
+    { type: 'end' },
+  ]);
+});
+
+test('Moonshine waits for an aborted PCM start to stop the shared recorder before retrying', async () => {
+  const streamStarting = Promise.withResolvers<void>();
+  const allowStart = Promise.withResolvers<void>();
+  const fake = makeNative();
+  const stream = fake.native.createPcmLiveStream();
+  let recording = false;
+  stream.start = async () => {
+    fake.calls.start += 1;
+    if (fake.calls.start === 1) {
+      streamStarting.resolve();
+      await allowStart.promise;
+    }
+    recording = true;
+  };
+  stream.stop = async () => {
+    recording = false;
+  };
+  const service = makeService(fake.native);
+
+  const start = service.start();
+  await streamStarting.promise;
+  service.abort();
+  const retry = service.start();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(fake.calls.start, 1);
+
+  allowStart.resolve();
+  await Promise.all([start, retry]);
+  assert.equal(fake.calls.start, 2);
+  assert.equal(recording, true);
+  service.abort();
 });
 
 test('Moonshine loads lazily, records PCM, and emits one final result after stop', async () => {

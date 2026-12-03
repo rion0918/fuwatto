@@ -39,6 +39,7 @@ export function createAndroidHybridVoiceInputService(
   let activeProvider: AndroidVoiceInputProvider | null = null;
   let activeProviderSubscription: { remove(): void } | null = null;
   let state: SessionState = 'idle';
+  let sessionGeneration = 0;
   let primaryFailed = false;
 
   function emit(event: VoiceInputEvent) {
@@ -165,19 +166,21 @@ export function createAndroidHybridVoiceInputService(
 
     async start() {
       if (isActiveState(state)) throw new Error('Voice recognizer is already active');
-
-      const resolved = await resolveProvider();
-      if (!resolved.provider || resolved.availability.status !== 'ready') {
-        throw new Error(`Voice input is unavailable: ${resolved.availability.status}`);
-      }
-
-      activeProvider = resolved.provider;
+      const generation = ++sessionGeneration;
       state = 'starting';
-      activeProviderSubscription = activeProvider.subscribe(forwardProviderEvent);
 
       try {
+        const resolved = await resolveProvider();
+        if (generation !== sessionGeneration) return;
+        if (!resolved.provider || resolved.availability.status !== 'ready') {
+          throw new Error(`Voice input is unavailable: ${resolved.availability.status}`);
+        }
+
+        activeProvider = resolved.provider;
+        activeProviderSubscription = activeProvider.subscribe(forwardProviderEvent);
         await activeProvider.start();
       } catch (error) {
+        if (generation !== sessionGeneration) return;
         if (activeProvider === primary) primaryFailed = true;
         removeActiveProviderSubscription();
         activeProvider = null;
@@ -193,12 +196,13 @@ export function createAndroidHybridVoiceInputService(
     },
 
     abort() {
-      if (!activeProvider || state === 'idle') return;
+      if (state === 'idle') return;
       const provider = activeProvider;
+      sessionGeneration += 1;
       removeActiveProviderSubscription();
       activeProvider = null;
       state = 'idle';
-      provider.abort();
+      provider?.abort();
       emit({ type: 'error', error: 'aborted', message: 'Voice input was cancelled' });
       emit({ type: 'end' });
     },
@@ -209,7 +213,7 @@ export function createAndroidHybridVoiceInputService(
     },
 
     releaseForBackground() {
-      if (activeProvider) service.abort();
+      service.abort();
       primaryFailed = false;
       primary.releaseForBackground();
       fallback.releaseForBackground();
