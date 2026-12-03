@@ -694,7 +694,7 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
             ).toISOString();
 
             if (reminder.previousNotifyAt !== expectedPreviousNotifyAt) {
-              const oldPreviousNotificationId = reminder.previousNotificationId;
+              await notifications.cancelOne(reminder.previousNotificationId);
               const reconciled = await reminders.updatePreviousSchedule(reminder.id, {
                 previousNotifyAt: expectedPreviousNotifyAt,
                 previousNotificationId: null,
@@ -704,7 +704,6 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
                 continue;
               }
               reminder = reconciled;
-              await notifications.cancelOne(oldPreviousNotificationId);
             }
 
             if (reminder.allDay === true) {
@@ -714,7 +713,7 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
               ).toISOString();
 
               if (reminder.targetNotifyAt !== expectedTargetNotifyAt) {
-                const oldTargetNotificationId = reminder.targetNotificationId;
+                await notifications.cancelOne(reminder.targetNotificationId);
                 const reconciled = await reminders.updateTargetSchedule(reminder.id, {
                   targetAt: reminder.targetAt,
                   targetNotifyAt: expectedTargetNotifyAt,
@@ -725,7 +724,6 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
                   continue;
                 }
                 reminder = reconciled;
-                await notifications.cancelOne(oldTargetNotificationId);
               }
             }
 
@@ -1498,6 +1496,7 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
           }
 
           try {
+            await notifications.cancelOne(reminder.previousNotificationId);
             const updatedReminder = await reminders.updatePreviousSchedule(reminder.id, {
               previousNotifyAt: nextPreviousNotifyAt,
               previousNotificationId: null,
@@ -1508,7 +1507,6 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
             }
 
             changedReminderCount += 1;
-            await notifications.cancelOne(reminder.previousNotificationId);
 
             const oldWasUpcoming = new Date(reminder.previousNotifyAt).getTime() > now.getTime();
             const nextIsUpcoming = new Date(nextPreviousNotifyAt).getTime() > now.getTime();
@@ -1527,12 +1525,18 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
               continue;
             }
 
-            const reminderWithNotification = await reminders.updatePreviousSchedule(reminder.id, {
-              previousNotifyAt: nextPreviousNotifyAt,
-              previousNotificationId: notification.notificationId,
-            });
+            let reminderWithNotification: Reminder | null = null;
+            try {
+              reminderWithNotification = await reminders.updatePreviousSchedule(reminder.id, {
+                previousNotifyAt: nextPreviousNotifyAt,
+                previousNotificationId: notification.notificationId,
+              });
+            } finally {
+              if (!reminderWithNotification) {
+                await notifications.cancelOne(notification.notificationId);
+              }
+            }
             if (!reminderWithNotification) {
-              await notifications.cancelOne(notification.notificationId);
               failedReminderCount += 1;
             }
           } catch (error) {
@@ -1578,6 +1582,7 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
           ).toISOString();
           if (nextTargetNotifyAt === reminder.targetNotifyAt) continue;
           try {
+            await notifications.cancelOne(reminder.targetNotificationId);
             const updated = await reminders.updateTargetSchedule(reminder.id, {
               targetAt: reminder.targetAt,
               targetNotifyAt: nextTargetNotifyAt,
@@ -1588,7 +1593,6 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
               continue;
             }
             changedReminderCount += 1;
-            await notifications.cancelOne(reminder.targetNotificationId);
             const oldWasUpcoming = new Date(reminder.targetNotifyAt).getTime() > now.getTime();
             const nextIsUpcoming = new Date(nextTargetNotifyAt).getTime() > now.getTime();
             if (!nextIsUpcoming) {
@@ -1604,13 +1608,19 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
               failedReminderCount += 1;
               continue;
             }
-            const saved = await reminders.updateTargetSchedule(reminder.id, {
-              targetAt: reminder.targetAt,
-              targetNotifyAt: nextTargetNotifyAt,
-              targetNotificationId: result.notificationId,
-            });
+            let saved: Reminder | null = null;
+            try {
+              saved = await reminders.updateTargetSchedule(reminder.id, {
+                targetAt: reminder.targetAt,
+                targetNotifyAt: nextTargetNotifyAt,
+                targetNotificationId: result.notificationId,
+              });
+            } finally {
+              if (!saved) {
+                await notifications.cancelOne(result.notificationId);
+              }
+            }
             if (!saved) {
-              await notifications.cancelOne(result.notificationId);
               failedReminderCount += 1;
             }
           } catch {
