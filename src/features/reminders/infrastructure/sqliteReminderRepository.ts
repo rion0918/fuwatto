@@ -113,11 +113,15 @@ export const sqliteReminderRepository: ReminderRepository = {
   },
 
   async updateTitle(id, title) {
-    await db
-      .update(reminders)
-      .set({ title, updatedAt: new Date().toISOString() })
-      .where(eq(reminders.id, id));
-    return getById(id);
+    return db.transaction((transaction) => {
+      transaction
+        .update(reminders)
+        .set({ title, updatedAt: new Date().toISOString() })
+        .where(eq(reminders.id, id))
+        .run();
+      const rows = transaction.select().from(reminders).where(eq(reminders.id, id)).limit(1).all();
+      return rows[0] ? toDomain(rows[0]) : null;
+    });
   },
 
   async updateSchedule(id, update) {

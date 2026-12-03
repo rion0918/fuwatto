@@ -125,3 +125,28 @@ test('expiration skips a reminder rescheduled after the expired scan', async () 
   await repository.markExpired('moved', now);
   expect((await repository.getById('moved'))?.status).toBe('active');
 });
+
+test('updateTitle updates and reads back atomically and rolls back if the post-update read fails', async () => {
+  insert('title-atomic');
+
+  const updated = await repository.updateTitle('title-atomic', '新しいタイトル');
+  expect(updated?.title).toBe('新しいタイトル');
+  expect((await repository.getById('title-atomic'))?.title).toBe('新しいタイトル');
+
+  const originalPrepareSync = mockConnection.prepareSync;
+  mockConnection.prepareSync = (sql: string) => {
+    if (sql.trim().toUpperCase().startsWith('SELECT')) {
+      throw new Error('post-update read failed');
+    }
+    return originalPrepareSync(sql);
+  };
+  try {
+    await expect(repository.updateTitle('title-atomic', 'ロールバックされる題名')).rejects.toThrow(
+      'post-update read failed',
+    );
+  } finally {
+    mockConnection.prepareSync = originalPrepareSync;
+  }
+
+  expect((await repository.getById('title-atomic'))?.title).toBe('新しいタイトル');
+});
