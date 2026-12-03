@@ -3212,7 +3212,22 @@ async function setupSharedNotificationTimeChange(slot: 'previous' | 'target') {
     [idField]: scheduledSingleNotification.notificationId,
   };
   const settingsEvent = slot === 'previous' ? 'settings:18:00' : 'settings-all-day:10:00';
-  return { events, dependencies, useCases, now, original, applyTime, replacement, settingsEvent };
+  const saveTime = (time: string) =>
+    slot === 'previous'
+      ? dependencies.settings.updatePreviousNotifyTime(time)
+      : dependencies.settings.updateAllDayNotifyTime?.(time);
+  return {
+    events,
+    dependencies,
+    useCases,
+    now,
+    original,
+    applyTime,
+    replacement,
+    settingsEvent,
+    saveTime,
+    idField,
+  };
 }
 
 for (const slot of ['previous', 'target'] as const) {
@@ -3233,13 +3248,9 @@ for (const slot of ['previous', 'target'] as const) {
   });
 
   test(`retry preserves the old ${slot} schedule until cancellation succeeds`, async () => {
-    const { events, dependencies, useCases, now, original, replacement } =
+    const { events, dependencies, useCases, now, original, replacement, saveTime } =
       await setupSharedNotificationTimeChange(slot);
-    if (slot === 'previous') {
-      await dependencies.settings.updatePreviousNotifyTime('18:00');
-    } else {
-      await dependencies.settings.updateAllDayNotifyTime?.('10:00');
-    }
+    await saveTime(slot === 'previous' ? '18:00' : '10:00');
     events.length = 0;
     const cancelOne = dependencies.notifications.cancelOne;
     dependencies.notifications.cancelOne = async (id) => {
@@ -3265,6 +3276,111 @@ for (const slot of ['previous', 'target'] as const) {
       `update-${slot}:replacement`,
     ]);
   });
+
+  test(`retry restores the other notification even while cancellation of the old ${slot} notification fails`, async () => {
+    const { events, dependencies, useCases, now, original, saveTime } =
+      await setupSharedNotificationTimeChange(slot);
+    await saveTime(slot === 'previous' ? '18:00' : '10:00');
+    events.length = 0;
+    const otherSlot = slot === 'previous' ? 'target' : 'previous';
+    const otherIdField = otherSlot === 'target' ? 'targetNotificationId' : 'previousNotificationId';
+    const scheduledIds = new Set<string>();
+    dependencies.notifications.getScheduledNotificationIds = async () => scheduledIds;
+    dependencies.notifications.cancelOne = async (id) => {
+      events.push(`cancel-one:${id}`);
+      throw new Error('old notification cancellation failed');
+    };
+    const scheduleOther = async () => {
+      events.push(`schedule-${otherSlot}`);
+      scheduledIds.add(scheduledSingleNotification.notificationId);
+      return scheduledSingleNotification;
+    };
+    if (otherSlot === 'target') dependencies.notifications.scheduleTarget = scheduleOther;
+    else dependencies.notifications.schedulePrevious = scheduleOther;
+
+    assert.deepEqual(await useCases.retryPendingNotifications(now), { scheduled: 1, remaining: 1 });
+    assert.deepEqual(await dependencies.reminders.getById(reminder.id), {
+      ...original,
+      [otherIdField]: scheduledSingleNotification.notificationId,
+    });
+    assert.deepEqual(await useCases.retryPendingNotifications(now), { scheduled: 0, remaining: 1 });
+    assert.deepEqual(events, [
+      `cancel-one:old-${slot}`,
+      `schedule-${otherSlot}`,
+      `update-${otherSlot}:replacement`,
+      `cancel-one:old-${slot}`,
+    ]);
+  });
+
+  for (const entryPoint of ['settings update', 'retry'] as const) {
+    test(`${entryPoint} tracks a cancelled ${slot} ID when clearing it in the DB fails`, async () => {
+      const {
+        events,
+        dependencies,
+        useCases,
+        now,
+        original,
+        applyTime,
+        replacement,
+        saveTime,
+        idField,
+      } = await setupSharedNotificationTimeChange(slot);
+      const cancelOne = dependencies.notifications.cancelOne;
+      let cancelled = false;
+      dependencies.notifications.cancelOne = async (id) => {
+        if (cancelled) throw new Error('cannot cancel the same notification twice');
+        await cancelOne(id);
+        cancelled = true;
+      };
+      let failUpdate = true;
+      const checkDbUpdate = () => {
+        if (failUpdate) throw new Error('could not clear the cancelled notification ID');
+      };
+      if (slot === 'previous') {
+        const updatePreviousSchedule = dependencies.reminders.updatePreviousSchedule;
+        dependencies.reminders.updatePreviousSchedule = async (id, update) => {
+          checkDbUpdate();
+          return updatePreviousSchedule(id, update);
+        };
+      } else {
+        const updateTargetSchedule = dependencies.reminders.updateTargetSchedule;
+        dependencies.reminders.updateTargetSchedule = async (id, update) => {
+          checkDbUpdate();
+          return updateTargetSchedule(id, update);
+        };
+      }
+
+      if (entryPoint === 'settings update') {
+        assert.equal((await applyTime()).failedReminderCount, 1);
+        await saveTime(slot === 'previous' ? '20:00' : '09:00');
+      } else {
+        await saveTime(slot === 'previous' ? '18:00' : '10:00');
+        assert.deepEqual(await useCases.retryPendingNotifications(now), {
+          scheduled: 0,
+          remaining: 1,
+        });
+      }
+      assert.deepEqual(await dependencies.reminders.getById(reminder.id), original);
+      assert.equal(cancelled, true);
+
+      failUpdate = false;
+      assert.deepEqual(await useCases.retryPendingNotifications(now), {
+        scheduled: 1,
+        remaining: 0,
+      });
+      assert.deepEqual(
+        await dependencies.reminders.getById(reminder.id),
+        entryPoint === 'settings update'
+          ? { ...original, [idField]: scheduledSingleNotification.notificationId }
+          : replacement,
+      );
+      assert.deepEqual(await useCases.retryPendingNotifications(now), {
+        scheduled: 0,
+        remaining: 0,
+      });
+      assert.equal(events.filter((event) => event === `cancel-one:old-${slot}`).length, 1);
+    });
+  }
 
   for (const failure of ['throws', 'returns null'] as const) {
     test(`shared ${slot} time update cancels the replacement when persisting its ID ${failure}`, async () => {

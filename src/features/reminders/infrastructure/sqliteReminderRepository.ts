@@ -8,7 +8,11 @@ import {
   reminderDepartures,
 } from '../../../db/schema';
 import { createId } from '../../../shared/utils/id';
-import type { ReminderRepository } from '../application/ports';
+import type {
+  ReminderPreviousScheduleUpdate,
+  ReminderRepository,
+  ReminderTargetScheduleUpdate,
+} from '../application/ports';
 import type { Reminder } from '../domain/reminder';
 
 function toDomain(row: ReminderRow): Reminder {
@@ -31,6 +35,22 @@ function toDomain(row: ReminderRow): Reminder {
 async function getById(id: string) {
   const rows = await db.select().from(reminders).where(eq(reminders.id, id)).limit(1);
   return rows[0] ? toDomain(rows[0]) : null;
+}
+
+async function updateNotificationSchedule(
+  id: string,
+  update: ReminderPreviousScheduleUpdate | ReminderTargetScheduleUpdate,
+) {
+  // A failed readback must roll back the write before callers cancel the new notification.
+  return db.transaction((transaction) => {
+    transaction
+      .update(reminders)
+      .set({ ...update, updatedAt: new Date().toISOString() })
+      .where(eq(reminders.id, id))
+      .run();
+    const rows = transaction.select().from(reminders).where(eq(reminders.id, id)).limit(1).all();
+    return rows[0] ? toDomain(rows[0]) : null;
+  });
 }
 
 export const sqliteReminderRepository: ReminderRepository = {
@@ -132,21 +152,9 @@ export const sqliteReminderRepository: ReminderRepository = {
     return getById(id);
   },
 
-  async updateTargetSchedule(id, update) {
-    await db
-      .update(reminders)
-      .set({ ...update, updatedAt: new Date().toISOString() })
-      .where(eq(reminders.id, id));
-    return getById(id);
-  },
+  updateTargetSchedule: updateNotificationSchedule,
 
-  async updatePreviousSchedule(id, update) {
-    await db
-      .update(reminders)
-      .set({ ...update, updatedAt: new Date().toISOString() })
-      .where(eq(reminders.id, id));
-    return getById(id);
-  },
+  updatePreviousSchedule: updateNotificationSchedule,
 
   async markExpired(id, now) {
     await db

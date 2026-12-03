@@ -150,3 +150,40 @@ test('updateTitle updates and reads back atomically and rolls back if the post-u
 
   expect((await repository.getById('title-atomic'))?.title).toBe('新しいタイトル');
 });
+
+test.each(['previous', 'target'] as const)(
+  '%s schedule update rolls back the notification ID when the post-update read fails',
+  async (slot) => {
+    const id = 'schedule-atomic';
+    insert(id);
+    const original = await repository.getById(id);
+    const notifyAt = '2030-05-12T12:00:00.000Z';
+    const previousSchedule = { previousNotifyAt: notifyAt, previousNotificationId: 'replacement' };
+    const targetSchedule = {
+      targetAt: notifyAt,
+      targetNotifyAt: notifyAt,
+      targetNotificationId: 'replacement',
+    };
+    const update = () =>
+      slot === 'previous'
+        ? repository.updatePreviousSchedule(id, previousSchedule)
+        : repository.updateTargetSchedule(id, targetSchedule);
+    const originalPrepareSync = mockConnection.prepareSync;
+    mockConnection.prepareSync = (sql: string) => {
+      if (sql.trim().toUpperCase().startsWith('SELECT')) {
+        throw new Error('post-update read failed');
+      }
+      return originalPrepareSync(sql);
+    };
+    try {
+      await expect(update()).rejects.toThrow('post-update read failed');
+    } finally {
+      mockConnection.prepareSync = originalPrepareSync;
+    }
+
+    expect(await repository.getById(id)).toEqual(original);
+    await expect(update()).resolves.toMatchObject(
+      slot === 'previous' ? previousSchedule : targetSchedule,
+    );
+  },
+);
