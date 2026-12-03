@@ -1,5 +1,6 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import type { ComponentProps, ReactNode } from 'react';
+import { Alert } from 'react-native';
 
 import { ActiveReminderLimitReachedError } from '../application/reminderUseCases';
 import type { Reminder } from '../domain/reminder';
@@ -171,6 +172,49 @@ describe('ReminderDetailSheet dismissal', () => {
     expect(onDelete).toHaveBeenCalledTimes(1);
     expect(onDelete).toHaveBeenCalledWith(reminder);
     expect(mockPresentDetail).toHaveBeenCalledTimes(1);
+  });
+
+  it('re-enables editing and deletion for the next reminder after a delete failure', async () => {
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const failedReminder = makeReminder({ status: 'active' });
+    const nextReminder = makeReminder({ id: 'reminder-2', title: '図書館へ行く' });
+    const props = {
+      onClose: jest.fn(),
+      onDelete: jest
+        .fn()
+        .mockRejectedValueOnce(new Error('delete failed'))
+        .mockResolvedValue(undefined),
+      onUpdateTitle: jest.fn(),
+      onUpdateSchedule: jest.fn(),
+    };
+    try {
+      const view = await render(<ReminderDetailSheet {...props} reminder={failedReminder} />);
+
+      await fireEvent.press(view.getByLabelText('このシャボン玉を削除する'));
+      await view.rerender(<ReminderDetailSheet {...props} reminder={nextReminder} />);
+      await act(async () => {
+        mockOnDetailDismiss?.();
+      });
+
+      expect(props.onDelete).toHaveBeenCalledWith(failedReminder);
+      expect(alertSpy).toHaveBeenCalledWith(
+        '削除できませんでした',
+        '時間をおいてもう一度お試しください。',
+      );
+      expect(view.getByText(nextReminder.title)).toBeOnTheScreen();
+      expect(view.getByLabelText('このシャボン玉を削除する')).toBeEnabled();
+
+      await fireEvent.press(view.getByLabelText('このシャボン玉を削除する'));
+      await act(async () => {
+        mockOnDetailDismiss?.();
+      });
+      expect(props.onDelete).toHaveBeenCalledTimes(2);
+      expect(props.onDelete).toHaveBeenLastCalledWith(nextReminder);
+    } finally {
+      alertSpy.mockRestore();
+      warnSpy.mockRestore();
+    }
   });
 });
 
