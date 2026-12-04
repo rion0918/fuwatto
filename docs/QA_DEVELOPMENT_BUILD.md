@@ -644,6 +644,31 @@ setAndroidVoiceInputEngineForTesting(null);
 - 個別の反映失敗で設定変更全体をロールバックせず、未予約の通知を次回の起動・復帰で修復できる
 - テーマ変更時に `AppScreen` の `theme` prop が即座に反映される
 
+**共通通知時刻の変更で旧予約の取消に失敗した場合（Android・iOS Development Build）**
+
+1. 通知を許可した各端末で、前日・当日の両方の通知が予約されるように、数日先のテスト用の終日予定を作成する。前日の共通時刻は前日通知で、終日のお知らせ時刻は当日通知で、それぞれ下記を確認する。
+2. 検証用のローカル差分で `src/lib/notifications/reminderNotifications.ts` に次の変数を仮置きする。React Native DevTools の Console から `notificationQa.pending().then(console.log)` を実行し、`content.data.reminderId`、`identifier`、`trigger` で対象の旧予約と同じ予定のもう一方の予約を記録する。
+
+   ```ts
+   const notificationQa = {
+     rejectCancellationFor: null as string | null,
+     pending: () => Notifications.getAllScheduledNotificationsAsync(),
+   };
+   if (__DEV__) Object.assign(globalThis, { notificationQa });
+   ```
+
+3. `cancelScheduledReminderNotification` の `try` 内で、ネイティブの取消呼び出し直前に次の条件を仮置きする。Console で `notificationQa.rejectCancellationFor` に対象の旧 `identifier` を代入してから、設定画面で共通時刻を変更する。
+
+   ```ts
+   if (__DEV__ && notificationId === notificationQa.rejectCancellationFor) {
+     throw new Error('QA: cancel scheduled notification failed');
+   }
+   ```
+
+4. [ ] 反映失敗が案内される。OS の予約一覧には対象の旧 ID と旧時刻の予約が残り、変更後の時刻の予約はない。もう一方の予約の ID と時刻も確認する。
+5. [ ] Console で `notificationQa.rejectCancellationFor = null` にし、アプリをバックグラウンドへ移してから復帰する。OS の予約一覧で、対象の旧 ID が消え、変更後の時刻の予約が1件だけあることを確認する。再度復帰しても同じ新 ID の1件だけで、もう一方の予約は元の ID と時刻を保つ。
+6. 検証用の差分を取り除く。
+
 ---
 
 ### 15.1 匿名の利用状況（PostHog）
