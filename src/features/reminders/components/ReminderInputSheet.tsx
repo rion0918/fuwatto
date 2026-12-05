@@ -944,7 +944,7 @@ export function ReminderInputSheet({
         }
         if (shouldShowSuccessFeedback) {
           void triggerReminderSaveSuccessHaptic();
-          if (isOpenRef.current && !isClosingRef.current) {
+          if (!saveResult?.closedQuickAdd && isOpenRef.current && !isClosingRef.current) {
             showSaveFeedback();
           }
         } else {

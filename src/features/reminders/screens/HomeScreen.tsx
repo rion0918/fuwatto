@@ -3,6 +3,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
+  AccessibilityInfo,
   Alert,
   BackHandler,
   Image,
@@ -22,6 +23,7 @@ import { ReminderDepartureSheet } from '../components/ReminderDepartureSheet';
 import { ReminderReviewEntry } from '../components/ReminderReviewEntry';
 import { ReminderInputSheet } from '../components/ReminderInputSheet';
 import { ReminderListView } from '../components/ReminderListView';
+import { ReminderSaveFeedbackPill } from '../components/ReminderSaveFeedbackPill';
 import { NotificationPermissionIntroModal } from '../components/NotificationPermissionIntroModal';
 import { RaiseToSpeakIntroModal } from '../components/RaiseToSpeakIntroModal';
 import { ReminderSelectionBar } from '../components/ReminderSelectionBar';
@@ -49,6 +51,7 @@ import { getNextAvailableTimeForToday } from '../utils/reminderTimePresets';
 import { triggerReminderSelectionHaptic } from '../utils/reminderSelectionFeedback';
 import {
   RECENTLY_ADDED_BUBBLE_CLEAR_DELAY_MS,
+  REMINDER_SAVE_FEEDBACK_PILL_DURATION_MS,
   type ReminderSaveOutcome,
 } from '../utils/reminderSaveFeedback';
 import { FREE_ACTIVE_REMINDER_LIMIT } from '../../purchases/domain/proAccess';
@@ -169,6 +172,7 @@ export function HomeScreen() {
   } | null>(null);
   const [selectedReminderId, setSelectedReminderId] = useState<string | null>(null);
   const [recentlyAddedIds, setRecentlyAddedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [isHomeSaveFeedbackVisible, setIsHomeSaveFeedbackVisible] = useState(false);
   const [isDepartureSheetOpen, setIsDepartureSheetOpen] = useState(false);
   const [isSelectionMode, setIsSelectionMode] = useState(false);
   const [selectedReminderIds, setSelectedReminderIds] = useState<Set<string>>(() => new Set());
@@ -280,6 +284,7 @@ export function HomeScreen() {
   const openQuickAddForSource = useCallback(
     (source: QuickAddSource, options?: QuickAddOptions) => {
       if (!isQuickAddOpenRef.current) {
+        setIsHomeSaveFeedbackVisible(false);
         quickAddSourceRef.current = source;
         quickAddCreatedCountRef.current = 0;
         quickAddHadAlertRef.current = false;
@@ -369,6 +374,18 @@ export function HomeScreen() {
     isRaiseToSpeakCalibrating,
     storeReview,
   ]);
+
+  const showHomeSaveFeedback = isHomeSaveFeedbackVisible && !isQuickAddOpen;
+  useEffect(() => {
+    if (!showHomeSaveFeedback) return;
+
+    AccessibilityInfo.announceForAccessibility('追加しました');
+    const timer = setTimeout(() => {
+      setIsHomeSaveFeedbackVisible(false);
+    }, REMINDER_SAVE_FEEDBACK_PILL_DURATION_MS);
+
+    return () => clearTimeout(timer);
+  }, [showHomeSaveFeedback]);
 
   useEffect(() => {
     if (isQuickAddOpen || recentlyAddedIds.size === 0) return;
@@ -677,6 +694,8 @@ export function HomeScreen() {
         const accessState = await purchases.getProAccessState();
         if (accessState === 'free') {
           closeQuickAdd();
+          setIsHomeSaveFeedbackVisible(showSuccessFeedback);
+          return { showSuccessFeedback, closedQuickAdd: true };
         }
       }
 
@@ -1329,6 +1348,7 @@ export function HomeScreen() {
             />
           </View>
         ) : null}
+        <ReminderSaveFeedbackPill visible={showHomeSaveFeedback} feedbackKey={0} />
       </View>
 
       <ReminderDepartureSheet

@@ -5,6 +5,7 @@ export const RECENTLY_ADDED_BUBBLE_CLEAR_DELAY_MS = 1200;
 
 export type ReminderSaveOutcome = {
   showSuccessFeedback: boolean;
+  closedQuickAdd?: true;
 };
 
 export async function triggerReminderSaveSuccessHaptic() {

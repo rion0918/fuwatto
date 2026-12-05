@@ -583,6 +583,27 @@ describe('ReminderInputSheet save success feedback', () => {
     expect(mockWithTiming).not.toHaveBeenCalled();
   });
 
+  it('plays one success haptic and leaves the pill to Home when saving closes the sheet', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
+    const onSave = jest.fn(async () => {
+      useReminderUiStore.getState().closeQuickAdd();
+      return { showSuccessFeedback: true, closedQuickAdd: true } as const;
+    });
+    useReminderUiStore.getState().openQuickAdd('18:00');
+    const view = await render(<ReminderInputSheet defaultTargetTime="18:00" onSave={onSave} />);
+
+    await fireEvent.changeText(view.getByPlaceholderText('例: 牛乳を買う'), '牛乳を買う');
+    await fireEvent.press(view.getByRole('button', { name: '追加' }));
+
+    expect(useReminderUiStore.getState().isQuickAddOpen).toBe(false);
+    expect(Haptics.notificationAsync).toHaveBeenCalledTimes(1);
+    expect(Haptics.notificationAsync).toHaveBeenCalledWith(
+      Haptics.NotificationFeedbackType.Success,
+    );
+    expect(announce).not.toHaveBeenCalled();
+    expect(view.queryByTestId('reminder-save-feedback-pill')).toBeNull();
+  });
+
   it('does not play success haptic or show the completion pill on validation failures, save errors, or notification warnings', async () => {
     const onSave = jest
       .fn()

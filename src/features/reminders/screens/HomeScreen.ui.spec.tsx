@@ -1,5 +1,6 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import {
+  AccessibilityInfo,
   Alert,
   AppState,
   BackHandler,
@@ -11,8 +12,10 @@ import {
 
 import type { Reminder, ReminderDepartureNotice } from '../domain/reminder';
 import { MAX_BUBBLE_FONT_SCALE } from '../utils/reminderBubbleVisuals';
+import { REMINDER_SAVE_FEEDBACK_PILL_DURATION_MS } from '../utils/reminderSaveFeedback';
 import { useReminderUiStore as mockUseReminderUiStore } from '../stores/reminderUiStore';
 import type { AppSettings, UpdateAppSettingsInput } from '../../settings/domain/appSettings';
+import { FREE_ACTIVE_REMINDER_LIMIT } from '../../purchases/domain/proAccess';
 
 const mockRouter = {
   push: jest.fn(),
@@ -119,6 +122,11 @@ jest.mock('expo-haptics', () => ({
   NotificationFeedbackType: { Success: 'success' },
   notificationAsync: jest.fn(async () => {}),
   selectionAsync: jest.fn(async () => {}),
+}));
+
+jest.mock('react-native-reanimated', () => ({
+  ...jest.requireActual('react-native-reanimated/mock'),
+  useReducedMotion: () => true,
 }));
 
 jest.mock('expo-linear-gradient', () => {
@@ -1470,6 +1478,71 @@ describe('HomeScreen first-run raise-to-speak onboarding', () => {
       jest.useRealTimers();
     }
   });
+
+  it.each(['scheduled', 'partial'] as const)(
+    'closes quick add at the free limit after a %s notification result',
+    async (notificationStatus) => {
+      jest.useFakeTimers();
+      try {
+        const announce = jest
+          .spyOn(AccessibilityInfo, 'announceForAccessibility')
+          .mockImplementation(() => {});
+        const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+        mockSettingsState = makeSettings({ raiseToSpeakOnboardingCompleted: true });
+        mockReminders = Array.from({ length: FREE_ACTIVE_REMINDER_LIMIT - 1 }, (_, index) => ({
+          id: `existing-${index}`,
+          title: '既存のリマインダー',
+          allDay: false,
+          targetAt: '2035-05-13T10:00:00.000Z',
+          previousNotifyAt: '2035-05-12T20:00:00.000Z',
+          targetNotifyAt: '2035-05-13T10:00:00.000Z',
+          expiresAt: '2035-05-13T10:00:00.000Z',
+          previousNotificationId: null,
+          targetNotificationId: null,
+          status: 'active',
+          createdAt: '',
+          updatedAt: '',
+        }));
+        mockCreateReminder.mockResolvedValueOnce({ notification: { status: notificationStatus } });
+        const view = await render(<HomeScreen />);
+
+        await fireEvent.press(view.getByLabelText('リマインダーを追加'));
+        expect(view.getByTestId('quick-add-open')).toBeOnTheScreen();
+        expect(mockRecordQuickAddCompleted).not.toHaveBeenCalled();
+
+        await act(async () => {
+          await mockInputSheetOnSave?.('牛乳を買う');
+        });
+
+        expect(view.queryByTestId('quick-add-open')).toBeNull();
+        expect(mockRecordQuickAddCompleted).toHaveBeenCalledTimes(1);
+        expect(mockRecordQuickAddCompleted).toHaveBeenCalledWith(1, {
+          eligibleToPrompt: notificationStatus === 'scheduled',
+        });
+        if (notificationStatus === 'partial') {
+          expect(alert).toHaveBeenCalledTimes(1);
+          expect(view.queryByTestId('reminder-save-feedback-pill')).toBeNull();
+          expect(announce).not.toHaveBeenCalled();
+          return;
+        }
+
+        expect(alert).not.toHaveBeenCalled();
+        expect(view.getByTestId('reminder-save-feedback-pill')).toBeOnTheScreen();
+        expect(announce).toHaveBeenCalledTimes(1);
+        expect(announce).toHaveBeenCalledWith('追加しました');
+        await act(async () => {
+          jest.advanceTimersByTime(REMINDER_SAVE_FEEDBACK_PILL_DURATION_MS - 1);
+        });
+        expect(view.getByTestId('reminder-save-feedback-pill')).toBeOnTheScreen();
+        await act(async () => {
+          jest.advanceTimersByTime(1);
+        });
+        expect(view.queryByTestId('reminder-save-feedback-pill')).toBeNull();
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
 
   it('returns showSuccessFeedback=false and omits recentlyAddedIds when a notification-warning alert is shown', async () => {
     const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
