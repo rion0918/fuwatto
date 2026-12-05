@@ -1083,6 +1083,7 @@ describe('HomeScreen first-run raise-to-speak onboarding', () => {
         mockSetSettingsState({ ...makeSettings(), homeViewMode: 'list' });
       });
       expect(bubbleDeletion.state.settled).toBe(true);
+      expect(mockRecordBubbleCompleted).toHaveBeenCalledTimes(1);
       expect(view.queryByLabelText(/^シャボン玉の色/)).toBeNull();
       const row = view.getByLabelText(`${hiddenReminder.title}の詳細を開く`);
       await fireEvent.press(row);
@@ -1094,7 +1095,7 @@ describe('HomeScreen first-run raise-to-speak onboarding', () => {
       });
       expect(listDeletion.state.settled).toBe(true);
       expect(mockRemoveReminder).toHaveBeenCalledWith(hiddenReminder.id);
-      expect(mockRecordBubbleCompleted).toHaveBeenCalledTimes(2);
+      expect(mockRecordBubbleCompleted).toHaveBeenCalledTimes(1);
 
       mockBoardVisibleReminderIds = [laterReminder.id];
       await act(async () => {
@@ -1110,6 +1111,7 @@ describe('HomeScreen first-run raise-to-speak onboarding', () => {
         mockBoardOnDeleteMotionComplete?.(laterReminder.id, 'bursting');
       });
       expect(nextBubbleDeletion.state.settled).toBe(true);
+      expect(mockRecordBubbleCompleted).toHaveBeenCalledTimes(2);
     });
 
     it('bulk deletes selected list rows after switching from visible bubbles', async () => {

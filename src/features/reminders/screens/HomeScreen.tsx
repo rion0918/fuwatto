@@ -916,7 +916,9 @@ export function HomeScreen() {
           setSelectedReminderId((current) => (current === reminder.id ? null : current));
           removeReminder(reminder.id);
           void refresh({ silent: true });
-          void storeReview?.recordBubbleCompleted();
+          if (!isListMode) {
+            void storeReview?.recordBubbleCompleted();
+          }
         } finally {
           // 成功・失敗・例外のいずれでも泡の固定（freezeLayout）とモーション状態を残さない。
           if (shouldAnimate && isMountedRef.current) {
@@ -927,7 +929,15 @@ export function HomeScreen() {
         isReminderDeletionInProgressRef.current = false;
       }
     },
-    [analytics, deleteReminder, refresh, removeReminder, storeReview, waitForDeleteMotion],
+    [
+      analytics,
+      deleteReminder,
+      isListMode,
+      refresh,
+      removeReminder,
+      storeReview,
+      waitForDeleteMotion,
+    ],
   );
 
   const handleCloseReminderDetail = useCallback(

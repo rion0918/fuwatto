@@ -2,9 +2,19 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { act, renderHook, waitFor } from '@testing-library/react-native';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { PropsWithChildren } from 'react';
+import type { AppServices } from '../../../bootstrap/appServices';
+import { createSettingsUseCases } from '../../settings/application/settingsUseCases';
+import {
+  currentSettingsQueryKey,
+  useAppSettingsQuery,
+} from '../../settings/presentation/useAppSettingsQuery';
 import { createReminderUseCases } from '../application/reminderUseCases';
 import type { ReminderApplicationDependencies } from '../application/ports';
 
+let mockServices: Pick<AppServices, 'reminders' | 'settings'>;
 const mockDirectory = mkdtempSync(join(tmpdir(), 'reminder-departures-'));
 const mockDatabasePath = join(mockDirectory, 'reminders.db');
 let mockDatabase = new DatabaseSync(mockDatabasePath);
@@ -34,6 +44,7 @@ const mockConnection = {
 
 jest.mock('expo-sqlite', () => ({ openDatabaseSync: () => mockConnection }));
 jest.mock('expo-file-system', () => ({ Paths: { document: { uri: 'file:///app/' } } }));
+jest.mock('../../../bootstrap/appServicesContext', () => ({ useAppServices: () => mockServices }));
 
 // Run the real Drizzle repository and startup schema against SQLite, without native bindings.
 const { initializeDatabase } =
@@ -145,6 +156,111 @@ test('v8 settings default to bubbles and persist the list mode across startup', 
   });
   await sqliteSettingsRepository.update({ homeViewMode: 'bubble', defaultTargetTime: '08:00' });
 });
+
+test.each(['previousNotifyTime', 'allDayNotifyTime'] as const)(
+  'preserves the saved list mode when rescheduling after a %s change finishes',
+  async (timeField) => {
+    const id = 'rescheduled';
+    const targetAt = new Date(2030, 0, 3).toISOString();
+    const now = new Date(2030, 0, 1, 10);
+    insert(id, 'active', targetAt);
+    await repository.updateSchedule(id, {
+      allDay: true,
+      targetAt,
+      previousNotifyAt: new Date(2030, 0, 2, 20).toISOString(),
+      targetNotifyAt: new Date(2030, 0, 3, 9).toISOString(),
+      expiresAt: new Date(2030, 0, 3, 23, 59, 59, 999).toISOString(),
+      previousNotificationId: 'old-previous',
+      targetNotificationId: 'old-target',
+      status: 'active',
+    });
+    const initialSettings = {
+      homeViewMode: 'bubble',
+      previousNotifyTime: '20:00',
+      allDayNotifyTime: '09:00',
+    } as const;
+    await sqliteSettingsRepository.update(initialSettings);
+
+    const rescheduling = Promise.withResolvers<void>();
+    const schedule = jest.fn(async () => {
+      await rescheduling.promise;
+      return { status: 'scheduled' as const, notificationId: 'replacement' };
+    });
+    const scheduleBoth = async () => ({
+      status: 'not-scheduled' as const,
+      reason: 'scheduling-failed' as const,
+      ids: { previousNotificationId: null, targetNotificationId: null },
+    });
+    const widget = { sync: async () => {} };
+    const reminders = createReminderUseCases({
+      reminders: repository,
+      notifications: {
+        scheduleTarget: schedule,
+        schedulePrevious: schedule,
+        schedule: scheduleBoth,
+        scheduleTest: scheduleBoth,
+        getLegacyScheduledNotificationIds: async () => new Set<string>(),
+        cancel: async () => {},
+        cancelOne: async () => {},
+      },
+      settings: {
+        get: sqliteSettingsRepository.get,
+        updatePreviousNotifyTime: (previousNotifyTime) =>
+          sqliteSettingsRepository.update({ previousNotifyTime }),
+        updateAllDayNotifyTime: (allDayNotifyTime) =>
+          sqliteSettingsRepository.update({ allDayNotifyTime }),
+      },
+      widget,
+      proAccess: { getState: async () => 'free' },
+      notificationChannelMigration: { getVersion: async () => 2, setVersion: async () => {} },
+    });
+    mockServices = {
+      reminders: {
+        ...reminders,
+        updatePreviousNotifyTime: (time) => reminders.updatePreviousNotifyTime(time, { now }),
+        updateAllDayNotifyTime: (time) => reminders.updateAllDayNotifyTime(time, { now }),
+      },
+      settings: createSettingsUseCases({
+        settings: sqliteSettingsRepository,
+        reminders,
+        widget,
+        analytics: { setCaptureEnabled: async () => true },
+      }),
+    };
+    const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+    const wrapper = ({ children }: PropsWithChildren) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const { result } = await renderHook(() => useAppSettingsQuery(), { wrapper });
+    await waitFor(() => expect(result.current.settings).toMatchObject(initialSettings));
+
+    const newTime = timeField === 'previousNotifyTime' ? '18:00' : '10:00';
+    let updateTime!: ReturnType<typeof reminders.updatePreviousNotifyTime>;
+    await act(() => {
+      updateTime =
+        timeField === 'previousNotifyTime'
+          ? result.current.updatePreviousNotifyTime(newTime)
+          : result.current.updateAllDayNotifyTime(newTime);
+    });
+    try {
+      await waitFor(() => expect(schedule).toHaveBeenCalledTimes(1));
+      await act(async () => {
+        await result.current.update({ homeViewMode: 'list' });
+      });
+      expect(client.getQueryData(currentSettingsQueryKey)).toMatchObject({ homeViewMode: 'list' });
+    } finally {
+      await act(async () => {
+        rescheduling.resolve();
+        await updateTime;
+      });
+    }
+
+    const expectedSettings = { homeViewMode: 'list', [timeField]: newTime };
+    expect(await sqliteSettingsRepository.get()).toMatchObject(expectedSettings);
+    expect(client.getQueryData(currentSettingsQueryKey)).toMatchObject(expectedSettings);
+    await waitFor(() => expect(result.current.settings).toMatchObject(expectedSettings));
+  },
+);
 
 test('expiration skips a reminder rescheduled after the expired scan', async () => {
   insert('moved');
