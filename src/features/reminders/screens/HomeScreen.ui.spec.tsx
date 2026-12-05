@@ -1,4 +1,4 @@
-import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native';
 import {
   AccessibilityInfo,
   Alert,
@@ -734,6 +734,13 @@ describe('HomeScreen first-run raise-to-speak onboarding', () => {
   );
 
   it('opens quick add and tilt voice input on a list home containing only past plans', async () => {
+    const reactNative = jest.requireActual<typeof import('react-native')>('react-native');
+    jest.spyOn(reactNative, 'useWindowDimensions').mockReturnValue({
+      width: 320,
+      height: 640,
+      scale: 2,
+      fontScale: 1,
+    });
     mockSettingsState = makeSettings({
       homeViewMode: 'list',
       raiseToSpeakOnboardingCompleted: true,
@@ -759,13 +766,25 @@ describe('HomeScreen first-run raise-to-speak onboarding', () => {
     expect(view.queryByText('昨日の予定')).toBeNull();
     expect(view.getByText('これからの予定はありません')).toBeOnTheScreen();
     expect(view.queryByLabelText(/^シャボン玉の色/)).toBeNull();
-    await fireEvent.press(view.getByLabelText('過ぎた予定、1件を開く'));
+    const controls = within(view.getByTestId('home-bottom-controls'));
+    const boardStyle = StyleSheet.flatten(
+      view.getByTestId('home-bubble-board-container').props.style,
+    );
+    expect(boardStyle.paddingBottom).toBe(0);
+    expect(
+      StyleSheet.flatten(view.getByTestId('home-bottom-controls').props.style).position,
+    ).toBeUndefined();
+    await fireEvent.press(controls.getByLabelText('過ぎた予定、1件を開く'));
     expect(mockRouter.push).toHaveBeenCalledWith({
       pathname: '/reminders-list',
       params: { filter: 'past' },
     });
 
-    await fireEvent.press(view.getByLabelText('リマインダーを追加'));
+    mockReminders = [];
+    await view.rerender(<HomeScreen />);
+    expect(controls.queryByLabelText(/^過ぎた予定、/)).toBeNull();
+
+    await fireEvent.press(controls.getByLabelText('リマインダーを追加'));
     expect(view.getByTestId('quick-add-open')).toBeOnTheScreen();
     await act(async () => {
       mockUseReminderUiStore.getState().closeQuickAdd();
@@ -1374,6 +1393,49 @@ describe('HomeScreen first-run raise-to-speak onboarding', () => {
 
     await fireEvent.press(nextPill);
     expect(view.getByTestId('detail-open')).toHaveTextContent('rem-next-year');
+  });
+
+  it('keeps the home add button circular and opens Quick Add beside the four legend items at 320dp', async () => {
+    const reactNative = jest.requireActual<typeof import('react-native')>('react-native');
+    jest.spyOn(reactNative, 'useWindowDimensions').mockReturnValue({
+      width: 320,
+      height: 640,
+      scale: 2,
+      fontScale: 1,
+    });
+    mockSettingsState = makeSettings({ raiseToSpeakOnboardingCompleted: true });
+    const nextYearTarget = new Date(2035, 11, 31, 23, 59, 0, 0).toISOString();
+    mockReminders = [
+      {
+        id: 'rem-next-year',
+        title: '年末の買い物リストを確認する',
+        allDay: false,
+        targetAt: nextYearTarget,
+        previousNotifyAt: new Date(2035, 11, 30, 20, 0, 0, 0).toISOString(),
+        targetNotifyAt: nextYearTarget,
+        expiresAt: nextYearTarget,
+        previousNotificationId: null,
+        targetNotificationId: null,
+        status: 'active',
+        createdAt: '',
+        updatedAt: '',
+      },
+    ];
+
+    const view = await render(<HomeScreen />);
+    const controls = view.getByTestId('home-bottom-controls');
+    const addButton = view.getByLabelText('リマインダーを追加');
+    const style = StyleSheet.flatten(addButton.props.style);
+    expect(Number(style.width)).toBeGreaterThanOrEqual(48);
+    expect(style.height).toBe(style.width);
+    expect(style.borderRadius).toBe(Number(style.width) / 2);
+    expect(style.flexShrink).toBe(0);
+    for (const label of ['今日', '明日', '2-3日', '4日+']) {
+      expect(within(controls).getByText(label)).toBeOnTheScreen();
+    }
+
+    await fireEvent.press(addButton);
+    expect(view.getByTestId('quick-add-open')).toBeOnTheScreen();
   });
 
   it('keeps the ADR 0008 past-reminders one-line entry (>=44dp) clear of the floating bottom bar and hidden when zero', async () => {

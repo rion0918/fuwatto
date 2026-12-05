@@ -321,6 +321,7 @@ export function PopReminderWidgetPreview({
             top: plan.addButton.top,
             width: plan.addButton.width,
             height: plan.addButton.height,
+            borderRadius: plan.addButton.height / 2,
             borderColor: colors.addButtonBorder,
           },
         ]}
@@ -331,21 +332,23 @@ export function PopReminderWidgetPreview({
           end={{ x: 0.5, y: 1 }}
           style={StyleSheet.absoluteFill}
         />
-        <View
-          style={{
-            position: 'absolute',
-            left: 1,
-            top: 1,
-            right: 1,
-            bottom: 1,
-            borderRadius: 16,
-            borderWidth: 1,
-            borderColor: colors.addButtonBorder,
-          }}
-        />
+        {plan.addButton.width >= 100 ? (
+          <View
+            style={{
+              position: 'absolute',
+              left: 1,
+              top: 1,
+              right: 1,
+              bottom: 1,
+              borderRadius: plan.addButton.height / 2 - 2,
+              borderWidth: 1,
+              borderColor: colors.addButtonBorder,
+            }}
+          />
+        ) : null}
         <Ionicons
-          name="add-outline"
-          size={plan.addButton.width < 100 ? 30 : 24}
+          name="add"
+          size={24}
           color={colors.addButtonText}
           style={{ marginRight: plan.addButton.width < 100 ? 0 : 6 }}
         />
@@ -396,7 +399,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 18,
     borderWidth: 1,
     overflow: 'hidden',
   },

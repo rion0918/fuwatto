@@ -271,14 +271,18 @@ test('a widget with only past reminders has no next reminder and keeps an access
     assert.deepEqual(plan.visibleReminderIds, []);
     assert.equal(plan.pastSummary?.count, 37);
     assert.ok(plan.pastSummary);
-    assertInside(plan.pastSummary, {
+    const surface = {
       left: 0,
       top: 0,
       right: width,
       bottom: height,
       width,
       height,
-    });
+    };
+    assertInside(plan.pastSummary, surface);
+    assertInside(plan.addButton, surface);
+    assert.equal(plan.addButton.width, plan.addButton.height);
+    assert.ok(plan.addButton.width >= 48);
     assert.ok(plan.pastSummary.height >= 44);
     assert.ok(plan.pastSummary.right <= plan.addButton.left);
   }

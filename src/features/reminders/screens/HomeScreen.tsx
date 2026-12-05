@@ -1136,6 +1136,7 @@ export function HomeScreen() {
   const isAddButtonDisabled = isSaving;
   const isBubbleIdleDisabled = isSaving;
   const isEmptyBubbleHome = !isListMode && !loading && !error && upcomingReminders.length === 0;
+  const showListBottomControls = isListMode && !isSelectionMode;
   const nextReminder = upcomingReminders.find((reminder) => !reminder.allDay) ?? null;
   const nextReminderLabel = nextReminder
     ? formatReminderBubbleDateTime(nextReminder.targetAt, new Date(), nextReminder.allDay)
@@ -1145,6 +1146,15 @@ export function HomeScreen() {
     : undefined;
   const isCompactPhoneWidth = windowWidth <= 360;
   const contentHorizontalPadding = isCompactPhoneWidth ? 16 : 20;
+  const pastRemindersEntry =
+    pastReminders.length > 0 && !isSelectionMode && !loading && !error ? (
+      <ReminderReviewEntry
+        kind="past"
+        count={pastReminders.length}
+        onPress={openPastReminders}
+        disabled={isSaving || isSelectionBusy}
+      />
+    ) : null;
 
   return (
     <AppScreen theme={settings?.theme ?? 'lavender'} horizontalPadding={0}>
@@ -1293,7 +1303,7 @@ export function HomeScreen() {
         testID="home-bubble-board-container"
         style={[
           styles.bubbleBoardContainer,
-          isEmptyBubbleHome ? styles.bubbleBoardContainerEmpty : null,
+          isEmptyBubbleHome || showListBottomControls ? styles.boardWithoutFloatingControls : null,
         ]}
       >
         {isListMode ? (
@@ -1335,17 +1345,12 @@ export function HomeScreen() {
             verticalLayoutMode="homeTimeline"
           />
         )}
-        {pastReminders.length > 0 && !isSelectionMode && !loading && !error ? (
+        {!isListMode && pastRemindersEntry ? (
           <View
             testID="home-past-reminders-entry-container"
             style={{ paddingHorizontal: contentHorizontalPadding }}
           >
-            <ReminderReviewEntry
-              kind="past"
-              count={pastReminders.length}
-              onPress={openPastReminders}
-              disabled={isSaving || isSelectionBusy}
-            />
+            {pastRemindersEntry}
           </View>
         ) : null}
         <ReminderSaveFeedbackPill visible={showHomeSaveFeedback} feedbackKey={0} />
@@ -1397,7 +1402,15 @@ export function HomeScreen() {
         <View
           testID="home-bottom-controls"
           pointerEvents="box-none"
-          style={[styles.bottomControls, isCompactPhoneWidth ? styles.bottomControlsCompact : null]}
+          style={[
+            styles.bottomControls,
+            isListMode
+              ? [styles.listBottomControls, { paddingHorizontal: contentHorizontalPadding }]
+              : [
+                  styles.floatingBottomControls,
+                  isCompactPhoneWidth ? styles.bottomControlsCompact : null,
+                ],
+          ]}
         >
           {!isListMode ? (
             <View
@@ -1430,16 +1443,18 @@ export function HomeScreen() {
                 </View>
               ))}
             </View>
+          ) : pastRemindersEntry ? (
+            <View style={styles.listPastRemindersEntry}>{pastRemindersEntry}</View>
           ) : null}
 
           <Pressable
+            cssInterop={false}
             accessibilityRole="button"
             accessibilityLabel="リマインダーを追加"
             accessibilityState={{ disabled: isAddButtonDisabled }}
             disabled={isAddButtonDisabled}
             hitSlop={8}
             onPress={handlePressAdd}
-            className="shrink-0 items-center justify-center"
             style={({ pressed }) => [
               styles.addButton,
               pressed && !isAddButtonDisabled ? styles.addButtonPressed : null,
@@ -1606,18 +1621,28 @@ const styles = StyleSheet.create({
     paddingBottom: HOME_BUBBLE_BOARD_BOTTOM_RESERVE,
     overflow: 'visible',
   },
-  bubbleBoardContainerEmpty: {
+  boardWithoutFloatingControls: {
     paddingBottom: 0,
   },
   bottomControls: {
-    position: 'absolute',
-    left: 20,
-    right: 20,
-    bottom: HOME_BOTTOM_CONTROLS_OFFSET,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',
     gap: 10,
+  },
+  floatingBottomControls: {
+    position: 'absolute',
+    left: 20,
+    right: 20,
+    bottom: HOME_BOTTOM_CONTROLS_OFFSET,
+  },
+  listBottomControls: {
+    paddingTop: HOME_BUBBLE_CONTROLS_GAP,
+    paddingBottom: HOME_BOTTOM_CONTROLS_OFFSET,
+  },
+  listPastRemindersEntry: {
+    marginRight: 'auto',
+    flexShrink: 1,
   },
   selectionControls: {
     position: 'absolute',
@@ -1651,6 +1676,7 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
   },
   addButton: {
+    flexShrink: 0,
     width: HOME_ADD_BUTTON_SIZE,
     height: HOME_ADD_BUTTON_SIZE,
     borderRadius: HOME_ADD_BUTTON_SIZE / 2,
