@@ -2,6 +2,7 @@ import {
   FlexWidget,
   ImageWidget,
   OverlapWidget,
+  SvgWidget,
   TextWidget,
   type ColorProp,
 } from 'react-native-android-widget';
@@ -262,6 +263,8 @@ function AddReminderButton({
   mode: WidgetDisplayMode;
   theme: WidgetThemeTokens;
 }) {
+  const radius = layout.height / 2;
+  const showLabel = layout.width >= 100;
   return (
     <OverlapWidget
       style={{
@@ -269,7 +272,7 @@ function AddReminderButton({
         height: layout.height,
         marginTop: layout.top,
         marginLeft: layout.left,
-        borderRadius: 18,
+        borderRadius: radius,
         borderWidth: 1,
         borderColor: theme.addButtonBorder as ColorProp,
         backgroundGradient: widgetGradient(theme.addButtonGradient),
@@ -287,17 +290,11 @@ function AddReminderButton({
           justifyContent: 'center',
         }}
       >
-        <TextWidget
-          text="＋"
-          style={{
-            fontSize: layout.width < 100 ? 30 : 24,
-            color: theme.addButtonText as ColorProp,
-            marginRight: layout.width < 100 ? 0 : 6,
-          }}
-          maxLines={1}
-          allowFontScaling={false}
+        <SvgWidget
+          svg={`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="${theme.addButtonText}" stroke-width="2.5" stroke-linecap="round"/></svg>`}
+          style={{ width: 24, height: 24, marginRight: showLabel ? 6 : 0 }}
         />
-        {layout.width >= 100 ? (
+        {showLabel ? (
           <TextWidget
             text="追加する"
             style={{
@@ -317,7 +314,7 @@ function AddReminderButton({
           height: layout.height - 4,
           marginTop: 2,
           marginLeft: 2,
-          borderRadius: 16,
+          borderRadius: radius - 2,
           borderWidth: 1,
           borderColor: theme.addButtonBorder as ColorProp,
         }}

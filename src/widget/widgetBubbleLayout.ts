@@ -100,7 +100,7 @@ export function getWidgetLayoutPlan(
   const header = makeRect(padding, padding, width, compact ? 18 : 24);
   const addHeight = compact ? 48 : 54;
   const footerTop = widgetHeight - padding - addHeight;
-  const addWidth = pastReminderCount > 0 ? 72 : width;
+  const addWidth = pastReminderCount > 0 ? addHeight : width;
   const addButton = makeRect(padding + width - addWidth, footerTop, addWidth, addHeight);
   const pastSummary =
     pastReminderCount > 0

@@ -45,8 +45,9 @@ test('native widget separates retained past reminders from the next plan and giv
   const detail = view.getByLabelText(new RegExp(`${reminders[0].title}.*詳細を開く`));
   expect(detail.props.clickActionData).toEqual({ uri: 'popreminder://?action=view&id=first' });
   const add = view.getByLabelText('リマインダーを追加');
-  expect(view.getByText('＋')).toBeTruthy();
-  expect(add.props.style.width).toBe(72);
+  expect(add.props.style.width).toBe(add.props.style.height);
+  expect(add.props.style.borderRadius).toBe(add.props.style.height / 2);
+  expect(add.props.style.width).toBeGreaterThanOrEqual(48);
   expect(add.props.style.height).toBeGreaterThanOrEqual(48);
   expect(add.props.clickActionData).toEqual({ uri: 'popreminder://?action=add' });
 });
