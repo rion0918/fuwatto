@@ -62,6 +62,7 @@ type ReminderBubbleBoardProps = {
   error?: string | null;
   selectedReminderId?: string | null;
   selectedReminderIds?: ReadonlySet<string>;
+  recentlyAddedIds?: ReadonlySet<string>;
   selectionMode?: boolean;
   deleteMotion?: BubbleDeleteMotion | null;
   deleteMotions?: readonly BubbleDeleteMotion[];
@@ -398,6 +399,7 @@ export const ReminderBubbleBoard = memo(function ReminderBubbleBoard({
   error,
   selectedReminderId,
   selectedReminderIds,
+  recentlyAddedIds,
   selectionMode,
   deleteMotion,
   deleteMotions,
@@ -552,6 +554,7 @@ export const ReminderBubbleBoard = memo(function ReminderBubbleBoard({
                 compactDateLabel={verticalLayoutMode === 'homeTimeline'}
                 density={density}
                 isSelected={selectedReminderId === reminder.id || isMultiSelected}
+                isRecentlyAdded={recentlyAddedIds?.has(reminder.id) ?? false}
                 selectionMode={selectionMode}
                 isMultiSelected={isMultiSelected}
                 deleteMotionPhase={activeDeleteMotion?.phase}

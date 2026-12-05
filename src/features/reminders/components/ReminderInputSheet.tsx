@@ -39,10 +39,16 @@ import { formatReminderInputDate } from '../utils/reminderDateFormat';
 import { getNextAvailableTimeForToday } from '../utils/reminderTimePresets';
 import { DateChips } from './DateChips';
 import { ReminderAllDaySlider } from './ReminderAllDaySlider';
+import { ReminderSaveFeedbackPill } from './ReminderSaveFeedbackPill';
 import {
   ImeSafeReminderTitleInput,
   type ImeSafeReminderTitleInputHandle,
 } from './ImeSafeReminderTitleInput';
+import {
+  REMINDER_SAVE_FEEDBACK_PILL_DURATION_MS,
+  triggerReminderSaveSuccessHaptic,
+  type ReminderSaveOutcome,
+} from '../utils/reminderSaveFeedback';
 import { useAppServices } from '../../../bootstrap/appServicesContext';
 import { parseVoiceReminder } from '../domain/voiceReminderParser';
 import { getVoiceReminderSchedulePatch } from '../presentation/voiceReminderSchedule';
@@ -55,7 +61,10 @@ export type ReminderInputSheetProps = {
   allDayNotifyTime?: string;
   presets?: TimePreset[];
   isSaving?: boolean;
-  onSave?: (title: string, targetDate?: string) => Promise<void> | void;
+  onSave?: (
+    title: string,
+    targetDate?: string,
+  ) => Promise<ReminderSaveOutcome> | Promise<void> | ReminderSaveOutcome | void;
 };
 
 const QUICK_ADD_BOTTOM_CLEARANCE = 24;
@@ -137,12 +146,14 @@ export function ReminderInputSheet({
   const voiceVisibleTranscriptRef = useRef('');
   const explicitVoiceAbortRef = useRef(false);
   const voiceStopFallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const beginVoiceInputRef = useRef<() => void>(() => {});
   const stopVoiceInputRef = useRef<() => void>(() => {});
   const isOpenRef = useRef(false);
   const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
   const [isTimePickerOpen, setIsTimePickerOpen] = useState(false);
   const [titleNotice, setTitleNotice] = useState<string | null>(null);
+  const [saveFeedback, setSaveFeedback] = useState({ visible: false, key: 0 });
   const [voiceStatus, setVoiceStatus] = useState<VoiceInputStatus>('idle');
   const [voiceVolume, setVoiceVolume] = useState(0);
   const [reduceMotionEnabled, setReduceMotionEnabled] = useState(false);
@@ -342,6 +353,27 @@ export function ReminderInputSheet({
     voiceStopFallbackRef.current = null;
   }, []);
 
+  const clearSaveFeedback = useCallback(() => {
+    if (saveFeedbackTimerRef.current !== null) {
+      clearTimeout(saveFeedbackTimerRef.current);
+      saveFeedbackTimerRef.current = null;
+    }
+    setSaveFeedback((current) => (current.visible ? { ...current, visible: false } : current));
+  }, []);
+
+  const showSaveFeedback = useCallback(() => {
+    if (saveFeedbackTimerRef.current !== null) {
+      clearTimeout(saveFeedbackTimerRef.current);
+      saveFeedbackTimerRef.current = null;
+    }
+    setSaveFeedback((current) => ({ visible: true, key: current.key + 1 }));
+    AccessibilityInfo.announceForAccessibility('追加しました');
+    saveFeedbackTimerRef.current = setTimeout(() => {
+      saveFeedbackTimerRef.current = null;
+      setSaveFeedback((current) => (current.visible ? { ...current, visible: false } : current));
+    }, REMINDER_SAVE_FEEDBACK_PILL_DURATION_MS);
+  }, []);
+
   const cancelVoiceInput = useCallback(
     (restoreBaseline: boolean) => {
       clearVoiceStopFallback();
@@ -420,6 +452,7 @@ export function ReminderInputSheet({
     voiceReceivedTextRef.current = false;
     voiceVisibleTranscriptRef.current = '';
     explicitVoiceAbortRef.current = false;
+    clearSaveFeedback();
     setTitleNotice(null);
     invalidateTitleFocusRequest();
     Keyboard.dismiss();
@@ -491,6 +524,7 @@ export function ReminderInputSheet({
   }, [
     analytics,
     cancelVoiceInput,
+    clearSaveFeedback,
     clearVoiceStopFallback,
     completeVoiceInput,
     invalidateTitleFocusRequest,
@@ -708,6 +742,7 @@ export function ReminderInputSheet({
 
   useEffect(() => {
     if (!isOpen) {
+      clearSaveFeedback();
       if (
         isPresentedRef.current ||
         isClosingRef.current ||
@@ -748,6 +783,7 @@ export function ReminderInputSheet({
       }
     }
   }, [
+    clearSaveFeedback,
     defaultDateOffset,
     defaultTargetTime,
     dismissalVersion,
@@ -763,11 +799,12 @@ export function ReminderInputSheet({
 
   useEffect(() => {
     return () => {
+      clearSaveFeedback();
       pendingVoiceStartAfterEndEditingRef.current = false;
       invalidateTitleFocusRequest();
       Keyboard.dismiss();
     };
-  }, [invalidateTitleFocusRequest]);
+  }, [clearSaveFeedback, invalidateTitleFocusRequest]);
 
   const closeDatePicker = useCallback(() => {
     setIsDatePickerOpen(false);
@@ -781,6 +818,7 @@ export function ReminderInputSheet({
 
   const requestClose = useCallback(() => {
     isClosingRef.current = true;
+    clearSaveFeedback();
     pendingVoiceStartAfterEndEditingRef.current = false;
     cancelVoiceInput(false);
     invalidateTitleFocusRequest();
@@ -791,6 +829,7 @@ export function ReminderInputSheet({
     sheetRef.current?.dismiss();
   }, [
     cancelVoiceInput,
+    clearSaveFeedback,
     closeDatePicker,
     closeQuickAdd,
     closeTimePicker,
@@ -805,6 +844,7 @@ export function ReminderInputSheet({
     const shouldReopen = isClosingRef.current && isOpenRef.current;
 
     isClosingRef.current = false;
+    clearSaveFeedback();
     invalidateTitleFocusRequest();
     Keyboard.dismiss();
     isPresentedRef.current = false;
@@ -823,6 +863,7 @@ export function ReminderInputSheet({
     }
   }, [
     cancelVoiceInput,
+    clearSaveFeedback,
     closeDatePicker,
     closeQuickAdd,
     closeTimePicker,
@@ -857,12 +898,14 @@ export function ReminderInputSheet({
       const normalizedTitle = text.replace(/\n/g, ' ').trim();
 
       if (normalizedTitle.length === 0) {
+        clearSaveFeedback();
         setTitleNotice('タイトルを入力してください');
         titleInputRef.current?.focus();
         return;
       }
 
       if (normalizedTitle.length > REMINDER_TITLE_MAX_LENGTH) {
+        clearSaveFeedback();
         setTitleNotice('タイトルは40文字以内で保存できます');
         titleInputRef.current?.focus();
         return;
@@ -880,6 +923,7 @@ export function ReminderInputSheet({
         ? currentEndOfTargetDay.getTime() > now.getTime()
         : currentTargetAt.getTime() > now.getTime();
       if (!isCurrentTargetFuture) {
+        clearSaveFeedback();
         refreshReferenceDate();
         setTitleNotice('過去の日時は選べません。お知らせを受け取る未来の日時を選んでください。');
         return;
@@ -890,16 +934,26 @@ export function ReminderInputSheet({
       setTitle(normalizedTitle);
       isSaveRequestedRef.current = true;
       try {
-        await onSave?.(normalizedTitle, resolvedTargetDate);
+        const saveResult = await onSave?.(normalizedTitle, resolvedTargetDate);
+        const shouldShowSuccessFeedback = saveResult?.showSuccessFeedback ?? true;
         resetTitle();
         if (isOpenRef.current && !isClosingRef.current) {
           resetDraftTitle(true);
         } else {
           resetDraftTitle();
         }
+        if (shouldShowSuccessFeedback) {
+          void triggerReminderSaveSuccessHaptic();
+          if (isOpenRef.current && !isClosingRef.current) {
+            showSaveFeedback();
+          }
+        } else {
+          clearSaveFeedback();
+        }
         isSaveRequestedRef.current = false;
       } catch {
         // HomeScreen shows the user-facing error. Keep the sheet open so the title is not lost.
+        clearSaveFeedback();
         isSaveRequestedRef.current = false;
         if (isOpenRef.current && !isClosingRef.current) {
           titleInputRef.current?.focus();
@@ -908,6 +962,7 @@ export function ReminderInputSheet({
     },
     [
       allDay,
+      clearSaveFeedback,
       isSaving,
       onSave,
       refreshReferenceDate,
@@ -915,6 +970,7 @@ export function ReminderInputSheet({
       resetTitle,
       selectedTargetDate,
       setTitle,
+      showSaveFeedback,
       time,
     ],
   );
@@ -1046,6 +1102,7 @@ export function ReminderInputSheet({
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
+          <ReminderSaveFeedbackPill visible={saveFeedback.visible} feedbackKey={saveFeedback.key} />
           <View style={styles.inputHeader}>
             <ImeSafeReminderTitleInput
               ref={titleInputRef}

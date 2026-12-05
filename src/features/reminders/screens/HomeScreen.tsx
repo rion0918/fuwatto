@@ -47,6 +47,10 @@ import {
 import { MAX_BUBBLE_FONT_SCALE } from '../utils/reminderBubbleVisuals';
 import { getNextAvailableTimeForToday } from '../utils/reminderTimePresets';
 import { triggerReminderSelectionHaptic } from '../utils/reminderSelectionFeedback';
+import {
+  RECENTLY_ADDED_BUBBLE_CLEAR_DELAY_MS,
+  type ReminderSaveOutcome,
+} from '../utils/reminderSaveFeedback';
 import { FREE_ACTIVE_REMINDER_LIMIT } from '../../purchases/domain/proAccess';
 import { useRaiseToSpeakCalibration } from '../hooks/useRaiseToSpeakCalibration';
 
@@ -164,6 +168,7 @@ export function HomeScreen() {
     resolve: (permissionMode: NotificationPermissionMode) => void;
   } | null>(null);
   const [selectedReminderId, setSelectedReminderId] = useState<string | null>(null);
+  const [recentlyAddedIds, setRecentlyAddedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [isDepartureSheetOpen, setIsDepartureSheetOpen] = useState(false);
   const [isSelectionMode, setIsSelectionMode] = useState(false);
   const [selectedReminderIds, setSelectedReminderIds] = useState<Set<string>>(() => new Set());
@@ -364,6 +369,22 @@ export function HomeScreen() {
     isRaiseToSpeakCalibrating,
     storeReview,
   ]);
+
+  useEffect(() => {
+    if (isQuickAddOpen || recentlyAddedIds.size === 0) return;
+
+    const timer = setTimeout(() => {
+      setRecentlyAddedIds((current) => (current.size === 0 ? current : new Set()));
+    }, RECENTLY_ADDED_BUBBLE_CLEAR_DELAY_MS);
+
+    return () => clearTimeout(timer);
+  }, [isQuickAddOpen, recentlyAddedIds.size]);
+
+  useEffect(() => {
+    if (isListMode && recentlyAddedIds.size > 0) {
+      setRecentlyAddedIds(new Set());
+    }
+  }, [isListMode, recentlyAddedIds.size]);
 
   useEffect(() => {
     selectedReminderRef.current = selectedReminder;
@@ -580,7 +601,7 @@ export function HomeScreen() {
       permissionMode?: NotificationPermissionMode;
       suppressPermissionDeniedAlert?: boolean;
     } = {},
-  ) => {
+  ): Promise<ReminderSaveOutcome> => {
     if (isSavingRef.current) {
       throw new Error('Reminder save is already in progress');
     }
@@ -611,6 +632,7 @@ export function HomeScreen() {
           'reason' in result.notification ? result.notification.reason : undefined,
       });
 
+      let didShowNotificationWarning = false;
       if (
         result.notification.status === 'not-scheduled' &&
         !(input.allDay && result.notification.reason === 'target-time-passed') &&
@@ -625,17 +647,30 @@ export function HomeScreen() {
           'scheduling-failed': '端末で通知を予約できませんでした。',
         }[result.notification.reason];
 
+        didShowNotificationWarning = true;
         quickAddHadAlertRef.current = true;
         Alert.alert('リマインダーは保存しましたが、通知を予約できませんでした', failureMessage, [
           { text: 'あとで', style: 'cancel' },
           { text: '設定を確認', onPress: () => router.push('/settings') },
         ]);
       } else if (result.notification.status === 'partial') {
+        didShowNotificationWarning = true;
         quickAddHadAlertRef.current = true;
         Alert.alert(
           '前日通知を予約できませんでした',
           '当日の通知は予約されています。端末の通知設定を確認してください。',
         );
+      }
+
+      const showSuccessFeedback = !didShowNotificationWarning;
+      if (showSuccessFeedback && !isListMode && result.reminder?.id) {
+        const createdId = result.reminder.id;
+        setRecentlyAddedIds((current) => {
+          if (current.has(createdId)) return current;
+          const next = new Set(current);
+          next.add(createdId);
+          return next;
+        });
       }
 
       if (activeReminderCount + 1 >= FREE_ACTIVE_REMINDER_LIMIT) {
@@ -644,6 +679,8 @@ export function HomeScreen() {
           closeQuickAdd();
         }
       }
+
+      return { showSuccessFeedback };
     } catch (saveError) {
       if (!didCreateReminder) {
         analytics.captureReminderCreationFailed({
@@ -1262,6 +1299,7 @@ export function HomeScreen() {
             error={error}
             selectedReminderId={selectedReminderId}
             selectedReminderIds={selectedReminderIds}
+            recentlyAddedIds={recentlyAddedIds}
             selectionMode={isSelectionMode}
             deleteMotion={deleteMotion}
             deleteMotions={bulkDeleteMotions}

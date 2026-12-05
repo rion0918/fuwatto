@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react-native';
 import * as Haptics from 'expo-haptics';
-import { Platform } from 'react-native';
+import { AccessibilityInfo, Platform } from 'react-native';
 
 import { useAppServices } from '../../../bootstrap/appServicesContext';
 import type {
@@ -8,7 +8,12 @@ import type {
   VoiceInputEvent,
 } from '../../../lib/voice-input/voiceInputTypes';
 import { useReminderUiStore } from '../stores/reminderUiStore';
+import { REMINDER_SAVE_FEEDBACK_PILL_DURATION_MS } from '../utils/reminderSaveFeedback';
 import { ReminderInputSheet } from './ReminderInputSheet';
+
+let mockReducedMotion = false;
+const mockWithSpring = jest.fn((value: number, _config?: unknown) => value);
+const mockWithTiming = jest.fn((value: number, _config?: unknown) => value);
 
 jest.mock('react-native-reanimated', () => {
   const React = jest.requireActual<typeof import('react')>('react');
@@ -16,11 +21,17 @@ jest.mock('react-native-reanimated', () => {
   return {
     __esModule: true,
     default: { View },
+    Easing: {
+      cubic: (value: number) => value,
+      out: (fn: (value: number) => number) => fn,
+    },
+    useReducedMotion: () => mockReducedMotion,
     useSharedValue: (value: unknown) => React.useRef({ value }).current,
     useAnimatedStyle: (callback: () => unknown) => callback(),
     cancelAnimation: jest.fn(),
     runOnJS: (callback: unknown) => callback,
-    withSpring: jest.fn((value: number) => value),
+    withSpring: (value: number, config?: unknown) => mockWithSpring(value, config),
+    withTiming: (value: number, config?: unknown) => mockWithTiming(value, config),
   };
 });
 
@@ -55,7 +66,7 @@ jest.mock('expo-haptics', () => ({
   selectionAsync: jest.fn(() => Promise.resolve()),
   notificationAsync: jest.fn(() => Promise.resolve()),
   ImpactFeedbackStyle: { Light: 'light', Medium: 'medium', Heavy: 'heavy' },
-  NotificationFeedbackType: { Error: 'error' },
+  NotificationFeedbackType: { Success: 'success', Error: 'error' },
 }));
 
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
@@ -460,5 +471,143 @@ describe('ReminderInputSheet custom time selection', () => {
     } finally {
       Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOs });
     }
+  });
+});
+
+describe('ReminderInputSheet save success feedback', () => {
+  const voiceInput = jest.mocked(useAppServices().voiceInput);
+  let emit: (event: VoiceInputEvent) => void;
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date(2030, 4, 12, 13, 37));
+    jest.clearAllMocks();
+    mockReducedMotion = false;
+    useReminderUiStore.getState().closeQuickAdd();
+    useReminderUiStore.getState().resetInput('18:00');
+    voiceInput.getAvailability.mockResolvedValue({ status: 'ready', canAskAgain: true });
+    voiceInput.start.mockResolvedValue(undefined);
+    voiceInput.subscribe.mockImplementation((listener) => {
+      emit = listener;
+      return { remove: jest.fn() };
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    useReminderUiStore.getState().closeQuickAdd();
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  it('plays one light success haptic and shows a brief non-interactive accessible pill while keeping continuous quick add open', async () => {
+    const announceSpy = jest
+      .spyOn(AccessibilityInfo, 'announceForAccessibility')
+      .mockImplementation(() => {});
+    const onSave = jest.fn(async () => ({ showSuccessFeedback: true }));
+    await act(async () => {
+      useReminderUiStore.getState().openQuickAdd('18:00');
+    });
+
+    const view = await render(<ReminderInputSheet defaultTargetTime="18:00" onSave={onSave} />);
+    const input = view.getByPlaceholderText('例: 牛乳を買う');
+    await fireEvent.changeText(input, '牛乳を買う');
+    await fireEvent.press(view.getByRole('button', { name: '追加' }));
+
+    expect(onSave).toHaveBeenCalledWith('牛乳を買う', '2030-05-12');
+    expect(Haptics.notificationAsync).toHaveBeenCalledTimes(1);
+    expect(Haptics.notificationAsync).toHaveBeenCalledWith(
+      Haptics.NotificationFeedbackType.Success,
+    );
+    expect(useReminderUiStore.getState().isQuickAddOpen).toBe(true);
+    expect(useReminderUiStore.getState().title).toBe('');
+
+    const pill = view.getByTestId('reminder-save-feedback-pill');
+    expect(pill).toBeOnTheScreen();
+    expect(pill.props.pointerEvents).toBe('none');
+    expect(pill.props.accessibilityLiveRegion).toBe('polite');
+    expect(pill.props.accessibilityLabel).toBe('追加しました');
+    expect(announceSpy).toHaveBeenCalledWith('追加しました');
+
+    await act(async () => {
+      jest.advanceTimersByTime(REMINDER_SAVE_FEEDBACK_PILL_DURATION_MS - 1);
+    });
+    expect(view.getByTestId('reminder-save-feedback-pill')).toBeOnTheScreen();
+
+    await act(async () => {
+      jest.advanceTimersByTime(1);
+    });
+    expect(view.queryByTestId('reminder-save-feedback-pill')).toBeNull();
+  });
+
+  it('plays success haptic and shows the completion pill after saving raise-to-speak voice input', async () => {
+    const onSave = jest.fn(async () => ({ showSuccessFeedback: true }));
+    await act(async () => {
+      useReminderUiStore.getState().openQuickAdd('18:00', { inputMode: 'voice' });
+    });
+
+    const view = await render(<ReminderInputSheet defaultTargetTime="18:00" onSave={onSave} />);
+    await act(async () => {
+      emit({ type: 'start' });
+      emit({ type: 'result', transcript: '牛乳を買う', isFinal: true });
+      emit({ type: 'end' });
+    });
+
+    await fireEvent.press(view.getByRole('button', { name: '追加' }));
+
+    expect(onSave).toHaveBeenCalledWith('牛乳を買う', '2030-05-12');
+    expect(Haptics.notificationAsync).toHaveBeenCalledTimes(1);
+    expect(Haptics.notificationAsync).toHaveBeenCalledWith(
+      Haptics.NotificationFeedbackType.Success,
+    );
+    expect(view.getByTestId('reminder-save-feedback-pill')).toBeOnTheScreen();
+    expect(useReminderUiStore.getState().isQuickAddOpen).toBe(true);
+  });
+
+  it('shows the completion pill immediately without entrance animations when reduced motion is enabled', async () => {
+    mockReducedMotion = true;
+    const onSave = jest.fn(async () => ({ showSuccessFeedback: true }));
+    await act(async () => {
+      useReminderUiStore.getState().openQuickAdd('18:00');
+    });
+
+    const view = await render(<ReminderInputSheet defaultTargetTime="18:00" onSave={onSave} />);
+    mockWithSpring.mockClear();
+    mockWithTiming.mockClear();
+
+    await fireEvent.changeText(view.getByPlaceholderText('例: 牛乳を買う'), '牛乳を買う');
+    await fireEvent.press(view.getByRole('button', { name: '追加' }));
+
+    expect(view.getByTestId('reminder-save-feedback-pill')).toBeOnTheScreen();
+    expect(mockWithSpring).not.toHaveBeenCalled();
+    expect(mockWithTiming).not.toHaveBeenCalled();
+  });
+
+  it('does not play success haptic or show the completion pill on validation failures, save errors, or notification warnings', async () => {
+    const onSave = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('save failed'))
+      .mockResolvedValueOnce({ showSuccessFeedback: false });
+    await act(async () => {
+      useReminderUiStore.getState().openQuickAdd('18:00');
+    });
+
+    const view = await render(<ReminderInputSheet defaultTargetTime="18:00" onSave={onSave} />);
+
+    // Empty title validation failure
+    await fireEvent.press(view.getByRole('button', { name: '追加' }));
+    expect(Haptics.notificationAsync).not.toHaveBeenCalled();
+    expect(view.queryByTestId('reminder-save-feedback-pill')).toBeNull();
+
+    // Save error
+    await fireEvent.changeText(view.getByPlaceholderText('例: 牛乳を買う'), '牛乳を買う');
+    await fireEvent.press(view.getByRole('button', { name: '追加' }));
+    expect(Haptics.notificationAsync).not.toHaveBeenCalled();
+    expect(view.queryByTestId('reminder-save-feedback-pill')).toBeNull();
+
+    // Notification warning outcome
+    await fireEvent.press(view.getByRole('button', { name: '追加' }));
+    expect(Haptics.notificationAsync).not.toHaveBeenCalled();
+    expect(view.queryByTestId('reminder-save-feedback-pill')).toBeNull();
   });
 });
