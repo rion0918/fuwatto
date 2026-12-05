@@ -169,17 +169,19 @@ test('home presents the next reminder as a slim one-line pill that opens its det
       /accessibilityHint="詳細を開きます"/,
       /onPress=\{\(\) => setSelectedReminderId\(nextReminder\.id\)\}/,
       /styles\.nextReminderPill/,
+      /styles\.nextReminderPillCompact/,
       /styles\.nextReminderPillPressed/,
       /name="notifications-outline"/,
-      /numberOfLines=\{1\}[\s\S]*ellipsizeMode="tail"[\s\S]*\{nextReminder\.title\}/,
-      /numberOfLines=\{1\}[\s\S]*\{nextReminderLabel\}/,
+      /maxFontSizeMultiplier=\{MAX_BUBBLE_FONT_SCALE\}[\s\S]*style=\{styles\.nextReminderKicker\}/,
+      /numberOfLines=\{1\}[\s\S]*ellipsizeMode="tail"[\s\S]*maxFontSizeMultiplier=\{MAX_BUBBLE_FONT_SCALE\}[\s\S]*\{nextReminder\.title\}/,
+      /numberOfLines=\{1\}[\s\S]*ellipsizeMode="tail"[\s\S]*maxFontSizeMultiplier=\{MAX_BUBBLE_FONT_SCALE\}[\s\S]*\{nextReminderLabel\}/,
     ],
     excludes: [/<ImageBackground/, /完璧！/, /忘れたくないことはありません/, /name="time-outline"/],
   });
   assertSourceIncludes(nextReminderStyles, [
-    /nextReminderPill: \{[\s\S]*minHeight: 44,[\s\S]*flexDirection: 'row',[\s\S]*borderRadius: 22,[\s\S]*borderWidth: 1/,
+    /nextReminderPill: \{[\s\S]*minHeight: 44,[\s\S]*overflow: 'hidden',[\s\S]*flexDirection: 'row',[\s\S]*borderRadius: 22,[\s\S]*borderWidth: 1/,
     /nextReminderTitle: \{[\s\S]*flex: 1,[\s\S]*minWidth: 0,[\s\S]*fontSize: 14/,
-    /nextReminderDateTime: \{[\s\S]*flexShrink: 0,[\s\S]*fontSize: 12,[\s\S]*fontVariant: \['tabular-nums'\]/,
+    /nextReminderDateTime: \{[\s\S]*flexShrink: 1,[\s\S]*maxWidth: '45%',[\s\S]*fontSize: 12,[\s\S]*fontVariant: \['tabular-nums'\]/,
     /nextReminderPillPressed: \{[\s\S]*opacity: 0\.88,[\s\S]*transform: \[\{ scale: 0\.99 \}\]/,
   ]);
 });

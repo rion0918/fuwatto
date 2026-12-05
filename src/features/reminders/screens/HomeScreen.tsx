@@ -43,6 +43,7 @@ import {
   formatReminderBubbleDateTime,
   formatReminderDetailAccessibilityDateTime,
 } from '../utils/reminderDateFormat';
+import { MAX_BUBBLE_FONT_SCALE } from '../utils/reminderBubbleVisuals';
 import { getNextAvailableTimeForToday } from '../utils/reminderTimePresets';
 import { triggerReminderSelectionHaptic } from '../utils/reminderSelectionFeedback';
 import { FREE_ACTIVE_REMINDER_LIMIT } from '../../purchases/domain/proAccess';
@@ -1177,18 +1178,40 @@ export function HomeScreen() {
             onPress={() => setSelectedReminderId(nextReminder.id)}
             style={({ pressed }) => [
               styles.nextReminderPill,
+              isCompactPhoneWidth ? styles.nextReminderPillCompact : null,
               isSelectionMode ? styles.nextReminderPillInactive : null,
               pressed ? styles.nextReminderPillPressed : null,
             ]}
           >
-            <View style={styles.nextReminderBadge}>
+            <View
+              style={[
+                styles.nextReminderBadge,
+                isCompactPhoneWidth ? styles.nextReminderBadgeCompact : null,
+              ]}
+            >
               <Ionicons name="notifications-outline" size={15} color={palette.lavenderDeep} />
-              <Text style={styles.nextReminderKicker}>次</Text>
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={MAX_BUBBLE_FONT_SCALE}
+                style={styles.nextReminderKicker}
+              >
+                次
+              </Text>
             </View>
-            <Text numberOfLines={1} ellipsizeMode="tail" style={styles.nextReminderTitle}>
+            <Text
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              maxFontSizeMultiplier={MAX_BUBBLE_FONT_SCALE}
+              style={styles.nextReminderTitle}
+            >
               {nextReminder.title}
             </Text>
-            <Text numberOfLines={1} style={styles.nextReminderDateTime}>
+            <Text
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              maxFontSizeMultiplier={MAX_BUBBLE_FONT_SCALE}
+              style={styles.nextReminderDateTime}
+            >
               {nextReminderLabel}
             </Text>
             <Ionicons name="chevron-forward" size={15} color={palette.muted} />
@@ -1418,6 +1441,7 @@ const styles = StyleSheet.create({
   },
   nextReminderPill: {
     minHeight: 44,
+    overflow: 'hidden',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -1432,6 +1456,10 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.05,
     shadowRadius: 8,
     elevation: 1,
+  },
+  nextReminderPillCompact: {
+    gap: 6,
+    paddingHorizontal: 10,
   },
   nextReminderPillPressed: {
     opacity: 0.88,
@@ -1450,6 +1478,10 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     backgroundColor: palette.lavender,
   },
+  nextReminderBadgeCompact: {
+    gap: 3,
+    paddingHorizontal: 6,
+  },
   nextReminderKicker: {
     color: palette.lavenderDeep,
     fontSize: 12,
@@ -1465,7 +1497,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   nextReminderDateTime: {
-    flexShrink: 0,
+    flexShrink: 1,
+    maxWidth: '45%',
     color: palette.inkSecondary,
     fontSize: 12,
     lineHeight: 18,

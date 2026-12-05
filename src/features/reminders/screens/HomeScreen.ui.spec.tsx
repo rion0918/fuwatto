@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 
 import type { Reminder, ReminderDepartureNotice } from '../domain/reminder';
+import { MAX_BUBBLE_FONT_SCALE } from '../utils/reminderBubbleVisuals';
 import { useReminderUiStore as mockUseReminderUiStore } from '../stores/reminderUiStore';
 import type { AppSettings, UpdateAppSettingsInput } from '../../settings/domain/appSettings';
 
@@ -1166,6 +1167,66 @@ describe('HomeScreen first-run raise-to-speak onboarding', () => {
 
     await fireEvent.press(nextPill);
     expect(view.getByTestId('detail-open')).toHaveTextContent('rem-next');
+  });
+
+  it('protects next reminder title width and prevents datetime overflow on 320dp narrow screens with large OS font scale and next-year date', async () => {
+    const reactNative = jest.requireActual<typeof import('react-native')>('react-native');
+    jest.spyOn(reactNative, 'useWindowDimensions').mockReturnValue({
+      width: 320,
+      height: 640,
+      scale: 2,
+      fontScale: 1.6,
+    });
+    mockSettingsState = makeSettings({ raiseToSpeakOnboardingCompleted: true });
+    const nextYearTarget = new Date(2035, 11, 31, 23, 59, 0, 0).toISOString();
+    mockReminders = [
+      {
+        id: 'rem-next-year',
+        title: '年末の買い物リストを確認する',
+        allDay: false,
+        targetAt: nextYearTarget,
+        previousNotifyAt: new Date(2035, 11, 30, 20, 0, 0, 0).toISOString(),
+        targetNotifyAt: nextYearTarget,
+        expiresAt: nextYearTarget,
+        previousNotificationId: null,
+        targetNotificationId: null,
+        status: 'active',
+        createdAt: '',
+        updatedAt: '',
+      },
+    ];
+
+    const view = await render(<HomeScreen />);
+    const nextPill = view.getByLabelText(/^次のリマインド、年末の買い物リストを確認する、/);
+    const kickerText = view.getByText('次');
+    const titleText = view.getByText('年末の買い物リストを確認する');
+    const dateTimeText = view.getByText(/^2035\/12\/31（.） 23:59$/);
+
+    const pillStyle = StyleSheet.flatten(nextPill.props.style);
+    const titleStyle = StyleSheet.flatten(titleText.props.style);
+    const dateTimeStyle = StyleSheet.flatten(dateTimeText.props.style);
+
+    expect(pillStyle.overflow).toBe('hidden');
+    expect(Number(pillStyle.paddingHorizontal)).toBeLessThanOrEqual(10);
+    expect(Number(pillStyle.gap)).toBeLessThanOrEqual(6);
+
+    expect(kickerText.props.numberOfLines).toBe(1);
+    expect(kickerText.props.maxFontSizeMultiplier).toBe(MAX_BUBBLE_FONT_SCALE);
+
+    expect(titleText.props.numberOfLines).toBe(1);
+    expect(titleText.props.ellipsizeMode).toBe('tail');
+    expect(titleText.props.maxFontSizeMultiplier).toBe(MAX_BUBBLE_FONT_SCALE);
+    expect(titleStyle.flex).toBe(1);
+    expect(titleStyle.minWidth).toBe(0);
+
+    expect(dateTimeText.props.numberOfLines).toBe(1);
+    expect(dateTimeText.props.ellipsizeMode).toBe('tail');
+    expect(dateTimeText.props.maxFontSizeMultiplier).toBe(MAX_BUBBLE_FONT_SCALE);
+    expect(dateTimeStyle.flexShrink).toBe(1);
+    expect(dateTimeStyle.maxWidth).toBe('45%');
+
+    await fireEvent.press(nextPill);
+    expect(view.getByTestId('detail-open')).toHaveTextContent('rem-next-year');
   });
 
   it('keeps the ADR 0008 past-reminders one-line entry (>=44dp) clear of the floating bottom bar and hidden when zero', async () => {
