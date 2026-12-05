@@ -1,5 +1,13 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
-import { Alert, AppState, BackHandler, Linking, Platform, type AppStateStatus } from 'react-native';
+import {
+  Alert,
+  AppState,
+  BackHandler,
+  Linking,
+  Platform,
+  StyleSheet,
+  type AppStateStatus,
+} from 'react-native';
 
 import type { Reminder, ReminderDepartureNotice } from '../domain/reminder';
 import { useReminderUiStore as mockUseReminderUiStore } from '../stores/reminderUiStore';
@@ -1130,5 +1138,84 @@ describe('HomeScreen first-run raise-to-speak onboarding', () => {
     await view.rerender(<HomeScreen />);
     expect(alertSpy).toHaveBeenCalledTimes(1);
     expect(mockOpenedDetailReminderId).toBeNull();
+  });
+
+  it('renders the slim one-line next reminder pill with preserved accessibility label and opens detail on press', async () => {
+    mockSettingsState = makeSettings({ raiseToSpeakOnboardingCompleted: true });
+    mockReminders = [
+      {
+        id: 'rem-next',
+        title: '歯医者の予約をする',
+        allDay: false,
+        targetAt: '2035-05-13T10:00:00.000Z',
+        previousNotifyAt: '2035-05-12T20:00:00.000Z',
+        targetNotifyAt: '2035-05-13T10:00:00.000Z',
+        expiresAt: '2035-05-13T10:00:00.000Z',
+        previousNotificationId: null,
+        targetNotificationId: null,
+        status: 'active',
+        createdAt: '',
+        updatedAt: '',
+      },
+    ];
+
+    const view = await render(<HomeScreen />);
+    const nextPill = view.getByLabelText(/^次のリマインド、歯医者の予約をする、/);
+    expect(nextPill).toBeOnTheScreen();
+    expect(view.getByText('歯医者の予約をする').props.numberOfLines).toBe(1);
+
+    await fireEvent.press(nextPill);
+    expect(view.getByTestId('detail-open')).toHaveTextContent('rem-next');
+  });
+
+  it('keeps the ADR 0008 past-reminders one-line entry (>=44dp) clear of the floating bottom bar and hidden when zero', async () => {
+    mockSettingsState = makeSettings({ raiseToSpeakOnboardingCompleted: true });
+    const upcoming: Reminder = {
+      id: 'rem-upcoming',
+      title: '牛乳を買う',
+      allDay: false,
+      targetAt: '2035-05-13T10:00:00.000Z',
+      previousNotifyAt: '2035-05-12T20:00:00.000Z',
+      targetNotifyAt: '2035-05-13T10:00:00.000Z',
+      expiresAt: '2035-05-13T10:00:00.000Z',
+      previousNotificationId: null,
+      targetNotificationId: null,
+      status: 'active',
+      createdAt: '',
+      updatedAt: '',
+    };
+    const past: Reminder = {
+      ...upcoming,
+      id: 'rem-past',
+      title: '昨日の買い物',
+      status: 'expired',
+      targetAt: '2000-01-01T10:00:00.000Z',
+      expiresAt: '2000-01-01T10:00:00.000Z',
+    };
+
+    mockReminders = [upcoming];
+    const view = await render(<HomeScreen />);
+    expect(view.queryByLabelText(/^過ぎた予定、/)).toBeNull();
+
+    mockReminders = [upcoming, past];
+    await view.rerender(<HomeScreen />);
+
+    const boardContainerStyle = StyleSheet.flatten(
+      view.getByTestId('home-bubble-board-container').props.style,
+    );
+    const bottomControlsStyle = StyleSheet.flatten(
+      view.getByTestId('home-bottom-controls').props.style,
+    );
+    const addButtonStyle = StyleSheet.flatten(
+      view.getByLabelText('リマインダーを追加').props.style,
+    );
+    const pastEntryButton = view.getByLabelText('過ぎた予定、1件を開く');
+    const pastEntryStyle = StyleSheet.flatten(pastEntryButton.props.style);
+
+    const bottomBarTop =
+      Number(bottomControlsStyle.bottom ?? 0) + Number(addButtonStyle.height ?? 0);
+    expect(Number(boardContainerStyle.paddingBottom ?? 0)).toBeGreaterThan(bottomBarTop);
+    expect(Number(pastEntryStyle.minHeight ?? 0)).toBeGreaterThanOrEqual(44);
+    expect(view.getByTestId('home-past-reminders-entry-container')).toBeOnTheScreen();
   });
 });

@@ -1,6 +1,7 @@
 export const MAX_SOFT_OVERLAP_RATIO = 0.12;
 export const MAX_DENSE_SOFT_OVERLAP_RATIO = 0.16;
-export const MIN_EDGE_CLEARANCE = 18;
+export const MIN_EDGE_CLEARANCE = 8;
+export const MAX_EDGE_CLEARANCE = 12;
 
 export const FLOATING_SLOTS = [
   { x: 0.5, y: 0.16 },
@@ -219,7 +220,11 @@ export function unitFromHash(seed: number, salt: number) {
 
 export function getEdgeClearance(boardSize: BoardSize) {
   return Math.round(
-    clamp(Math.min(boardSize.width, boardSize.height) * 0.055, MIN_EDGE_CLEARANCE, 30),
+    clamp(
+      Math.min(boardSize.width, boardSize.height) * 0.025,
+      MIN_EDGE_CLEARANCE,
+      MAX_EDGE_CLEARANCE,
+    ),
   );
 }
 
@@ -491,13 +496,19 @@ export function makeLayoutForItem(
       return penalty + overlap * 2.4 + excessOverlap * 260 + hardOverlapPenalty + coverRiskPenalty;
     }, 0);
     const bottomBoundaryPenalty =
-      centerY > boardSize.height * 0.66 ? ((centerY / boardSize.height - 0.66) * 10) ** 2 * 550 : 0;
+      verticalLayoutMode === 'homeTimeline'
+        ? 0
+        : centerY > boardSize.height * 0.66
+          ? ((centerY / boardSize.height - 0.66) * 10) ** 2 * 550
+          : 0;
     const lowerRightPenalty =
-      centerX > boardSize.width * 0.64 && centerY > boardSize.height * 0.64
-        ? isDenseLayout
-          ? 320
-          : 480
-        : 0;
+      verticalLayoutMode === 'homeTimeline'
+        ? 0
+        : centerX > boardSize.width * 0.64 && centerY > boardSize.height * 0.64
+          ? isDenseLayout
+            ? 320
+            : 480
+          : 0;
     const edgePenalty =
       top <= verticalEdgeClearance + 2 || left <= horizontalEdgeClearance + 2 || left >= maxLeft - 2
         ? 28

@@ -26,6 +26,8 @@ import type { Reminder } from '../domain/reminder';
 import {
   getReminderBubbleDimensions,
   getReminderTitleVisualLength,
+  resolveReminderBubbleDensity,
+  type ReminderBubbleDensity,
 } from '../utils/reminderBubbleVisuals';
 import { getMsUntilNextDay } from '../utils/reminderDueColor';
 import { EmptyReminderBubble } from './EmptyReminderBubble';
@@ -100,6 +102,7 @@ type SelectedBoardLayout = {
   bubbleLayouts: BubbleLayout[];
   overflowBubble: { size: number; left: number; top: number } | null;
   overflowCount: number;
+  density: ReminderBubbleDensity;
 };
 
 type OverflowBubbleProps = {
@@ -137,6 +140,7 @@ function getBubbleDimensions(
   reminder: Reminder,
   boardSize: BoardSize,
   fontScale: number,
+  density: ReminderBubbleDensity,
 ): BubbleDimensions {
   return getReminderBubbleDimensions(
     getReminderTitleVisualLength(reminder.title),
@@ -144,6 +148,7 @@ function getBubbleDimensions(
     boardSize.height,
     undefined,
     fontScale,
+    density,
   );
 }
 
@@ -152,13 +157,14 @@ function selectVisibleReminders(
   boardSize: BoardSize,
   verticalLayoutMode: BubbleVerticalLayoutMode,
   fontScale: number,
-) {
+): SelectedBoardLayout {
+  const density = resolveReminderBubbleDensity(reminders.length);
   if (boardSize.width === 0 || boardSize.height === 0) {
-    return { bubbleLayouts: [], overflowBubble: null, overflowCount: 0 };
+    return { bubbleLayouts: [], overflowBubble: null, overflowCount: 0, density };
   }
   const candidates = reminders.slice(0, 12).map((reminder) => ({
     id: reminder.id,
-    dimensions: getBubbleDimensions(reminder, boardSize, fontScale),
+    dimensions: getBubbleDimensions(reminder, boardSize, fontScale, density),
   }));
   for (let count = candidates.length; count >= 0; count -= 1) {
     const items = candidates.slice(0, count);
@@ -195,9 +201,10 @@ function selectVisibleReminders(
       bubbleLayouts,
       overflowBubble: overflowCount > 0 ? { size: overflowSize, ...layouts[count] } : null,
       overflowCount,
+      density,
     };
   }
-  return { bubbleLayouts: [], overflowBubble: null, overflowCount: reminders.length };
+  return { bubbleLayouts: [], overflowBubble: null, overflowCount: reminders.length, density };
 }
 
 function getStableVisualIndex(id: string) {
@@ -429,7 +436,7 @@ export const ReminderBubbleBoard = memo(function ReminderBubbleBoard({
       hasCommittedBoardLayoutRef.current = true;
     }
   }, [boardSize.height, boardSize.width, calculatedBoardLayout, freezeLayout]);
-  const { bubbleLayouts, overflowBubble } = boardLayout;
+  const { bubbleLayouts, overflowBubble, density } = boardLayout;
   const visibleReminders = useMemo(
     () => bubbleLayouts.map(({ reminder }) => reminder),
     [bubbleLayouts],
@@ -543,6 +550,7 @@ export const ReminderBubbleBoard = memo(function ReminderBubbleBoard({
                 height={height}
                 currentDate={colorReferenceDate}
                 compactDateLabel={verticalLayoutMode === 'homeTimeline'}
+                density={density}
                 isSelected={selectedReminderId === reminder.id || isMultiSelected}
                 selectionMode={selectionMode}
                 isMultiSelected={isMultiSelected}

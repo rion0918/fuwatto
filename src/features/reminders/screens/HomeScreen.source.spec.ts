@@ -105,7 +105,20 @@ test('home replaces bottom controls with the add bubble only for a settled empty
     /onEmptyPress=\{handlePressAdd\}/,
     /emptyDisabled=\{isAddButtonDisabled\}/,
     /: !isEmptyHome \? \([\s\S]*styles\.bottomControls[\s\S]*\) : null\}/,
-    /bubbleBoardContainerEmpty: \{[\s\S]*marginBottom: 0/,
+    /bubbleBoardContainerEmpty: \{[\s\S]*paddingBottom: 0/,
+  ]);
+});
+
+test('home uses a full-bleed bubble board with a translucent floating bottom bar safe zone', () => {
+  assertSourceIncludes(source, [
+    /<AppScreen theme=\{settings\?\.theme \?\? 'lavender'\} horizontalPadding=\{0\}>/,
+    /const HOME_ADD_BUTTON_SIZE = 58;/,
+    /const HOME_BOTTOM_CONTROLS_OFFSET = 12;/,
+    /const HOME_BUBBLE_CONTROLS_GAP = 8;/,
+    /const HOME_BUBBLE_BOARD_BOTTOM_RESERVE =\s*HOME_ADD_BUTTON_SIZE \+ HOME_BOTTOM_CONTROLS_OFFSET \+ HOME_BUBBLE_CONTROLS_GAP;/,
+    /pointerEvents="box-none"/,
+    /bubbleBoardContainer: \{[\s\S]*paddingBottom: HOME_BUBBLE_BOARD_BOTTOM_RESERVE/,
+    /dueLegend: \{[\s\S]*backgroundColor: 'rgba\(255,255,255,0\.78\)'/,
   ]);
 });
 
@@ -132,19 +145,18 @@ test('home pins the bubble layout throughout single and bulk deletion motion', (
   ]);
 });
 
-test('home presents the next reminder as a compact bubble card that opens its detail', () => {
+test('home presents the next reminder as a slim one-line pill that opens its detail', () => {
   const nextReminderStart = source.indexOf('{nextReminder ? (');
   const nextReminderBlock = source.slice(
     nextReminderStart,
-    source.indexOf('<View className="mb-[104px]', nextReminderStart),
+    source.indexOf('testID="home-bubble-board-container"', nextReminderStart),
   );
   const nextReminderStyles = source.slice(
-    source.indexOf('nextReminderCard: {'),
-    source.indexOf('bottomControls: {'),
+    source.indexOf('nextReminderPill: {'),
+    source.indexOf('bubbleBoardContainer: {'),
   );
 
   assertSourceIncludes(source, [
-    /const reminderDetailBubbles = require\(['"]\.\.\/\.\.\/\.\.\/\.\.\/assets\/reminder-detail-bubbles\.png['"]\);/,
     /const nextReminder = upcomingReminders\.find\(\(reminder\) => !reminder\.allDay\) \?\? null;/,
     /const nextReminderLabel = nextReminder[\s\S]*formatReminderBubbleDateTime\(nextReminder\.targetAt,/,
     /const nextReminderAccessibilityLabel = nextReminder[\s\S]*formatReminderDetailAccessibilityDateTime\(nextReminder\.targetAt,/,
@@ -156,28 +168,19 @@ test('home presents the next reminder as a compact bubble card that opens its de
       /accessibilityLabel=\{nextReminderAccessibilityLabel\}/,
       /accessibilityHint="詳細を開きます"/,
       /onPress=\{\(\) => setSelectedReminderId\(nextReminder\.id\)\}/,
-      /styles\.nextReminderCard/,
-      /styles\.nextReminderCardPressed/,
-      /<ImageBackground/,
-      /source=\{reminderDetailBubbles\}/,
-      /resizeMode="cover"/,
-      /styles\.nextReminderBackground/,
+      /styles\.nextReminderPill/,
+      /styles\.nextReminderPillPressed/,
       /name="notifications-outline"/,
-      /次のリマインド/,
       /numberOfLines=\{1\}[\s\S]*ellipsizeMode="tail"[\s\S]*\{nextReminder\.title\}/,
       /numberOfLines=\{1\}[\s\S]*\{nextReminderLabel\}/,
     ],
-    excludes: [/完璧！/, /忘れたくないことはありません/, /name="time-outline"/],
+    excludes: [/<ImageBackground/, /完璧！/, /忘れたくないことはありません/, /name="time-outline"/],
   });
   assertSourceIncludes(nextReminderStyles, [
-    /nextReminderCard: \{[\s\S]*minHeight: 68,[\s\S]*borderRadius: 24,[\s\S]*borderWidth: 1,[\s\S]*backgroundColor: palette\.lavender/,
-    /nextReminderBackground: \{[\s\S]*minHeight: 68,/,
-    /nextReminderIcon: \{[\s\S]*width: 40,[\s\S]*height: 40,[\s\S]*borderRadius: 20/,
-    /nextReminderContent: \{[\s\S]*minWidth: 0,[\s\S]*flex: 1/,
-    /nextReminderKicker: \{[\s\S]*fontSize: 13/,
-    /nextReminderTitle: \{[\s\S]*fontSize: 15/,
-    /nextReminderDateTime: \{[\s\S]*flexShrink: 0,[\s\S]*fontSize: 13,[\s\S]*fontVariant: \['tabular-nums'\]/,
-    /nextReminderCardPressed: \{[\s\S]*opacity: 0\.88,[\s\S]*transform: \[\{ scale: 0\.99 \}\]/,
+    /nextReminderPill: \{[\s\S]*minHeight: 44,[\s\S]*flexDirection: 'row',[\s\S]*borderRadius: 22,[\s\S]*borderWidth: 1/,
+    /nextReminderTitle: \{[\s\S]*flex: 1,[\s\S]*minWidth: 0,[\s\S]*fontSize: 14/,
+    /nextReminderDateTime: \{[\s\S]*flexShrink: 0,[\s\S]*fontSize: 12,[\s\S]*fontVariant: \['tabular-nums'\]/,
+    /nextReminderPillPressed: \{[\s\S]*opacity: 0\.88,[\s\S]*transform: \[\{ scale: 0\.99 \}\]/,
   ]);
 });
 
@@ -341,7 +344,7 @@ test('home supports long-press multi-selection and sequential bulk deletion', ()
     /<ReminderSelectionBar/,
     /triggerReminderSelectionHaptic\(\)/,
     /disabled=\{isSelectionMode \|\| isSelectionBusy\}/,
-    /isSelectionMode \? styles\.nextReminderCardInactive : null/,
+    /isSelectionMode \? styles\.nextReminderPillInactive : null/,
     /isSelectionMode \? '選択モードを閉じる' : '設定を開く'/,
     /const allRemindersSelected =\s*upcomingReminders\.length > 0 && selectedCount === upcomingReminders\.length;/,
     /allSelected=\{allRemindersSelected\}/,

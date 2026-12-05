@@ -26,6 +26,7 @@ import type { Reminder } from '../domain/reminder';
 import {
   getReminderBubbleTypography,
   getReminderTitleVisualLength,
+  type ReminderBubbleDensity,
 } from '../utils/reminderBubbleVisuals';
 import {
   formatHomeReminderBubbleDateTime,
@@ -52,6 +53,7 @@ type ReminderBubbleProps = {
   height?: number;
   currentDate: Date;
   compactDateLabel?: boolean;
+  density?: ReminderBubbleDensity;
   style?: ViewStyle;
   isSelected?: boolean;
   selectionMode?: boolean;
@@ -83,6 +85,7 @@ export const ReminderBubble = memo(function ReminderBubble({
   height,
   currentDate,
   compactDateLabel = false,
+  density = 'spacious',
   style,
   isSelected,
   selectionMode,
@@ -103,7 +106,12 @@ export const ReminderBubble = memo(function ReminderBubble({
   const bubbleWidth = width ?? size;
   const bubbleHeight = height ?? size;
   const visualSize = Math.min(bubbleWidth, bubbleHeight);
-  const typography = getReminderBubbleTypography(bubbleWidth, bubbleHeight, titleVisualLength);
+  const typography = getReminderBubbleTypography(
+    bubbleWidth,
+    bubbleHeight,
+    titleVisualLength,
+    density,
+  );
   const radius = visualSize / 2;
   const reduceMotion = useReducedMotion();
   const surfaceRef = useRef<View>(null);

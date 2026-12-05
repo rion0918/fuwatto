@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  COMPACT_BUBBLE_THRESHOLD,
+  MAX_BUBBLE_FONT_SCALE,
   getReminderBubbleDimensions,
   getReminderBubbleTypography,
   getReminderTitleVisualLength,
+  resolveReminderBubbleDensity,
 } from './reminderBubbleVisuals';
 
 test('shared reminder bubble visuals measure Japanese and English titles consistently', () => {
@@ -35,7 +38,7 @@ test('shared reminder bubble typography limits long titles to two lines without 
 test('long bubbles stay close to round while preserving a readable minimum size', () => {
   const dimensions = getReminderBubbleDimensions(38, 390, 622);
 
-  assert.ok(dimensions.height >= 148);
+  assert.ok(dimensions.height >= 140);
   assert.ok(dimensions.width / dimensions.height <= 1.15);
   assert.ok(dimensions.width / dimensions.height >= 1);
 });
@@ -83,11 +86,73 @@ test('bubble dimensions expand for enlarged font scale on narrow boards while ke
   assert.ok(enlarged.height > normal.height);
 });
 
-test('long and veryLong bubbles preserve 1.0x baseline dimensions', () => {
+test('long and veryLong bubbles size to two rendered lines without overestimating height', () => {
   const longNormal = getReminderBubbleDimensions(13, 390, 622, undefined, 1);
   const veryLongNormal = getReminderBubbleDimensions(25, 390, 622, undefined, 1);
 
-  assert.equal(longNormal.height, 142);
-  assert.equal(longNormal.width, 156);
-  assert.equal(veryLongNormal.height, 162);
+  assert.equal(longNormal.height, 124);
+  assert.equal(longNormal.width, 136);
+  assert.equal(veryLongNormal.height, 140);
+  assert.equal(veryLongNormal.width, 161);
+});
+
+test('two-tier density tightens bubble dimensions and padding for 7 to 12 items while keeping font size bounds', () => {
+  assert.equal(COMPACT_BUBBLE_THRESHOLD, 7);
+  assert.equal(resolveReminderBubbleDensity(1), 'spacious');
+  assert.equal(resolveReminderBubbleDensity(6), 'spacious');
+  assert.equal(resolveReminderBubbleDensity(7), 'compact');
+  assert.equal(resolveReminderBubbleDensity(12), 'compact');
+
+  for (const visualLength of [3, 8, 16, 28]) {
+    const spacious = getReminderBubbleDimensions(visualLength, 390, 545, undefined, 1, 'spacious');
+    const compact = getReminderBubbleDimensions(visualLength, 390, 545, undefined, 1, 'compact');
+    const spaciousTypography = getReminderBubbleTypography(
+      spacious.width,
+      spacious.height,
+      visualLength,
+      'spacious',
+    );
+    const compactTypography = getReminderBubbleTypography(
+      compact.width,
+      compact.height,
+      visualLength,
+      'compact',
+    );
+
+    assert.ok(compact.height < spacious.height);
+    assert.ok(compact.width < spacious.width);
+    assert.equal(compactTypography.titleFontSize, spaciousTypography.titleFontSize);
+    assert.equal(compactTypography.timeFontSize, spaciousTypography.timeFontSize);
+    assert.equal(compactTypography.titleMaxFontSizeMultiplier, MAX_BUBBLE_FONT_SCALE);
+    assert.equal(compactTypography.timeMaxFontSizeMultiplier, MAX_BUBBLE_FONT_SCALE);
+    assert.ok(compactTypography.bubblePadding >= 8);
+    assert.ok(compactTypography.bubblePadding <= spaciousTypography.bubblePadding);
+  }
+});
+
+test('narrow 360dp boards with enlarged font scale (1.2x-1.3x) prevent vertical text clipping', () => {
+  for (const density of ['spacious', 'compact'] as const) {
+    for (const visualLength of [3, 8, 16, 28]) {
+      const scaled12 = getReminderBubbleDimensions(visualLength, 360, 513, undefined, 1.2, density);
+      const scaled13 = getReminderBubbleDimensions(visualLength, 360, 513, undefined, 1.3, density);
+      const typography = getReminderBubbleTypography(
+        scaled12.width,
+        scaled12.height,
+        visualLength,
+        density,
+      );
+      const requiredTextHeight =
+        typography.titleLineCount * typography.titleLineHeight * MAX_BUBBLE_FONT_SCALE +
+        typography.timeMarginTop +
+        (typography.timeFontSize + 4) * MAX_BUBBLE_FONT_SCALE;
+      const availableInnerHeight = scaled12.height - typography.bubblePadding * 2;
+
+      assert.deepEqual(scaled13, scaled12);
+      assert.ok(
+        availableInnerHeight >= requiredTextHeight,
+        `${density} len=${visualLength}: inner=${availableInnerHeight} < text=${requiredTextHeight}`,
+      );
+      assert.ok(scaled12.width / scaled12.height <= 1.15);
+    }
+  }
 });
