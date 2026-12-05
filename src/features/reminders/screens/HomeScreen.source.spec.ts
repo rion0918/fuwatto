@@ -101,17 +101,18 @@ test('raise-to-speak enters voice quick add only after the shared Pro gate succe
 test('home replaces bottom controls with the add bubble only for a settled empty query', () => {
   assertSourceIncludes(source, [
     /const isEmptyBubbleHome = !isListMode && !loading && !error && upcomingReminders\.length === 0;/,
-    /styles\.bubbleBoardContainer,[\s\S]*isEmptyBubbleHome \? styles\.bubbleBoardContainerEmpty : null/,
+    /styles\.bubbleBoardContainer,[\s\S]*isEmptyBubbleHome \|\| showListBottomControls \? styles\.boardWithoutFloatingControls : null/,
     /onEmptyPress=\{handlePressAdd\}/,
     /emptyDisabled=\{isAddButtonDisabled\}/,
     /: !isEmptyBubbleHome \? \([\s\S]*styles\.bottomControls[\s\S]*\) : null\}/,
-    /bubbleBoardContainerEmpty: \{[\s\S]*paddingBottom: 0/,
+    /boardWithoutFloatingControls: \{[\s\S]*paddingBottom: 0/,
   ]);
 });
 
 test('home uses a full-bleed bubble board with a translucent floating bottom bar safe zone', () => {
   assertSourceIncludes(source, [
     /<AppScreen theme=\{settings\?\.theme \?\? 'lavender'\} horizontalPadding=\{0\}>/,
+    /<Pressable\s+cssInterop=\{false\}\s+accessibilityRole="button"\s+accessibilityLabel="リマインダーを追加"/,
     /const HOME_ADD_BUTTON_SIZE = 58;/,
     /const HOME_BOTTOM_CONTROLS_OFFSET = 12;/,
     /const HOME_BUBBLE_CONTROLS_GAP = 8;/,
