@@ -2,7 +2,7 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { act, renderHook, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, renderHook, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { PropsWithChildren } from 'react';
 import type { AppServices } from '../../../bootstrap/appServices';
@@ -11,10 +11,11 @@ import {
   currentSettingsQueryKey,
   useAppSettingsQuery,
 } from '../../settings/presentation/useAppSettingsQuery';
+import { SettingsScreen } from '../../settings/screens/SettingsScreen';
 import { createReminderUseCases } from '../application/reminderUseCases';
 import type { ReminderApplicationDependencies } from '../application/ports';
 
-let mockServices: Pick<AppServices, 'reminders' | 'settings'>;
+let mockServices: Pick<AppServices, 'settings'> & Partial<Pick<AppServices, 'reminders'>>;
 const mockDirectory = mkdtempSync(join(tmpdir(), 'reminder-departures-'));
 const mockDatabasePath = join(mockDirectory, 'reminders.db');
 let mockDatabase = new DatabaseSync(mockDatabasePath);
@@ -44,7 +45,24 @@ const mockConnection = {
 
 jest.mock('expo-sqlite', () => ({ openDatabaseSync: () => mockConnection }));
 jest.mock('expo-file-system', () => ({ Paths: { document: { uri: 'file:///app/' } } }));
-jest.mock('../../../bootstrap/appServicesContext', () => ({ useAppServices: () => mockServices }));
+jest.mock('expo-router', () => ({ useRouter: () => ({}) }));
+jest.mock('../hooks/useRaiseToSpeakGesture', () => ({
+  useRaiseToSpeakGesture: () => ({ sensorStatus: 'waiting', retrySensor: jest.fn() }),
+}));
+jest.mock('../../../bootstrap/appServicesContext', () => {
+  const notificationSettings = {
+    getNotificationPermissionStatus: async () => ({ status: 'granted', label: '許可済み' }),
+  };
+  return {
+    useAppServices: () => ({
+      ...mockServices,
+      analytics: { configured: true },
+      purchases: { getProAccessState: async () => 'unavailable' },
+      raiseToSpeak: { prepare: async () => ({ status: 'ready' }) },
+      notificationSettings,
+    }),
+  };
+});
 
 // Run the real Drizzle repository and startup schema against SQLite, without native bindings.
 const { initializeDatabase } =
@@ -259,6 +277,69 @@ test.each(['previousNotifyTime', 'allDayNotifyTime'] as const)(
     expect(await sqliteSettingsRepository.get()).toMatchObject(expectedSettings);
     expect(client.getQueryData(currentSettingsQueryKey)).toMatchObject(expectedSettings);
     await waitFor(() => expect(result.current.settings).toMatchObject(expectedSettings));
+  },
+);
+
+test.each([
+  ['theme', { theme: 'mint' }],
+  ['analytics consent', { analyticsConsent: 'granted' }],
+] as const)(
+  'keeps the home list switch on after a pending %s update finishes',
+  async (field, patch) => {
+    await sqliteSettingsRepository.update({
+      homeViewMode: 'bubble',
+      theme: 'lavender',
+      analyticsConsent: 'denied',
+    });
+
+    const pending = Promise.withResolvers<void>();
+    const syncWidget = jest.fn(() => pending.promise);
+    const setCaptureEnabled = jest.fn(async () => {
+      await pending.promise;
+      return true;
+    });
+    mockServices = {
+      settings: createSettingsUseCases({
+        settings: sqliteSettingsRepository,
+        widget: { sync: syncWidget },
+        reminders: { cleanup: async () => 0 },
+        analytics: { setCaptureEnabled },
+      }),
+    };
+    const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+    const view = await render(
+      <QueryClientProvider client={client}>
+        <SettingsScreen />
+      </QueryClientProvider>,
+    );
+    const switchLabel = 'ホームをリストで表示';
+    expect((await view.findByRole('switch', { name: switchLabel })).props.value).toBe(false);
+
+    try {
+      if (field === 'theme') {
+        await fireEvent.press(view.getByRole('button', { name: 'ブリーズテーマを選択' }));
+        await waitFor(() => expect(syncWidget).toHaveBeenCalledTimes(1));
+      } else {
+        const analyticsSwitch = await view.findByRole('switch', { name: '匿名の利用状況を共有' });
+        await fireEvent(analyticsSwitch, 'valueChange', true);
+        await waitFor(() => expect(setCaptureEnabled).toHaveBeenCalledWith(true));
+      }
+
+      await fireEvent(view.getByRole('switch', { name: switchLabel }), 'valueChange', true);
+      await waitFor(() =>
+        expect(view.getByRole('switch', { name: switchLabel }).props.value).toBe(true),
+      );
+    } finally {
+      await act(async () => pending.resolve());
+      await waitFor(() => expect(client.isMutating()).toBe(0));
+    }
+
+    const expected = { ...patch, homeViewMode: 'list' };
+    expect(await sqliteSettingsRepository.get()).toMatchObject(expected);
+    expect(client.getQueryData(currentSettingsQueryKey)).toMatchObject(expected);
+    await waitFor(() =>
+      expect(view.getByRole('switch', { name: switchLabel }).props.value).toBe(true),
+    );
   },
 );
 

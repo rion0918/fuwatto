@@ -19,12 +19,12 @@ export function useAppSettingsQuery() {
   });
   const mutation = useMutation({
     mutationFn: services.settings.update,
-    onSuccess: (settings, input) => {
-      queryClient.setQueryData(currentSettingsQueryKey, settings);
+    onSuccess: (_settings, input) => {
       if (input.autoDeleteEnabled !== undefined) {
         void queryClient.invalidateQueries({ queryKey: activeRemindersQueryKey });
         void queryClient.invalidateQueries({ queryKey: departureNoticesQueryKey });
       }
+      return queryClient.invalidateQueries({ queryKey: currentSettingsQueryKey });
     },
   });
   const previousNotifyTimeMutation = useMutation({
@@ -51,7 +51,7 @@ export function useAppSettingsQuery() {
   });
   const analyticsConsentMutation = useMutation({
     mutationFn: services.settings.updateAnalyticsConsent,
-    onSuccess: (settings) => queryClient.setQueryData(currentSettingsQueryKey, settings),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: currentSettingsQueryKey }),
   });
   const retryPendingNotificationsMutation = useMutation({
     mutationFn: () => services.reminders.retryPendingNotifications(),
