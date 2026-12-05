@@ -1,4 +1,5 @@
 import { fireEvent, render } from '@testing-library/react-native';
+import * as ReactNative from 'react-native';
 import type { ViewStyle } from 'react-native';
 
 import type { Reminder } from '../domain/reminder';
@@ -75,6 +76,7 @@ describe('ReminderBubbleBoard', () => {
   });
 
   afterEach(() => {
+    jest.restoreAllMocks();
     jest.useRealTimers();
   });
 
@@ -319,5 +321,98 @@ describe('ReminderBubbleBoard', () => {
 
     expect(view.getByTestId('empty-reminder-bubble')).toHaveStyle({ width: 117, height: 117 });
     expect(view.getByText('泡をタップして追加')).toBeOnTheScreen();
+  });
+
+  it('shows 10 to 12 standard-title reminders without overflow on a 390x844 full-bleed board', async () => {
+    for (const count of [10, 12]) {
+      const reminders = Array.from({ length: count }, (_, index) =>
+        makeReminder({ id: `std-${count}-${index}`, title: '牛乳と卵を買う' }),
+      );
+      const onVisibleReminderIdsChange = jest.fn();
+      const view = await render(
+        <ReminderBubbleBoard
+          reminders={reminders}
+          verticalLayoutMode="homeTimeline"
+          onVisibleReminderIdsChange={onVisibleReminderIdsChange}
+        />,
+      );
+      await fireEvent(view.getByTestId('reminder-bubble-board'), 'layout', {
+        nativeEvent: { layout: { width: 390, height: 545 } },
+      });
+
+      expect(view.getAllByLabelText(new RegExp(`^bubble-std-${count}-`))).toHaveLength(count);
+      expect(view.queryByLabelText(/ほか.*件のリマインダー/)).not.toBeOnTheScreen();
+      expect(onVisibleReminderIdsChange).toHaveBeenLastCalledWith(
+        reminders.map((reminder) => reminder.id),
+      );
+    }
+  });
+
+  it('shows 6 or more long-title reminders without overflow on a 390x844 full-bleed board', async () => {
+    for (const [prefix, title] of [
+      ['long', '来週までに健康診断の予約をする'],
+      ['verylong', '来週の火曜日までに健康診断の予約を病院に電話して確認する'],
+    ] as const) {
+      const reminders = Array.from({ length: 6 }, (_, index) =>
+        makeReminder({ id: `${prefix}-${index}`, title }),
+      );
+      const view = await render(
+        <ReminderBubbleBoard reminders={reminders} verticalLayoutMode="homeTimeline" />,
+      );
+      await fireEvent(view.getByTestId('reminder-bubble-board'), 'layout', {
+        nativeEvent: { layout: { width: 390, height: 545 } },
+      });
+
+      expect(view.getAllByLabelText(new RegExp(`^bubble-${prefix}-`))).toHaveLength(6);
+      expect(view.queryByLabelText(/ほか.*件のリマインダー/)).not.toBeOnTheScreen();
+    }
+  });
+
+  it('keeps MAX_VISIBLE_HOME_BUBBLES=12 cap and opens the list when 13+ reminders exist', async () => {
+    const reminders = Array.from({ length: 13 }, (_, index) =>
+      makeReminder({ id: `cap-${index}`, title: '予定' }),
+    );
+    const onOverflowPress = jest.fn();
+    const view = await render(
+      <ReminderBubbleBoard
+        reminders={reminders}
+        verticalLayoutMode="homeTimeline"
+        onOverflowPress={onOverflowPress}
+      />,
+    );
+    await fireEvent(view.getByTestId('reminder-bubble-board'), 'layout', {
+      nativeEvent: { layout: { width: 390, height: 545 } },
+    });
+
+    expect(view.getAllByLabelText(/^bubble-cap-/)).toHaveLength(12);
+    await fireEvent.press(view.getByLabelText('ほか1件のリマインダーを一覧で開く'));
+    expect(onOverflowPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('expands bubble dimensions on narrow 360dp boards with enlarged fontScale (1.2-1.3)', async () => {
+    for (const fontScale of [1.2, 1.3]) {
+      jest.spyOn(ReactNative, 'useWindowDimensions').mockReturnValue({
+        width: 360,
+        height: 800,
+        scale: 3,
+        fontScale,
+      });
+      const reminders = Array.from({ length: 8 }, (_, index) =>
+        makeReminder({ id: `scaled-${fontScale}-${index}`, title: '牛乳と卵を買う' }),
+      );
+      const view = await render(
+        <ReminderBubbleBoard reminders={reminders} verticalLayoutMode="homeTimeline" />,
+      );
+      await fireEvent(view.getByTestId('reminder-bubble-board'), 'layout', {
+        nativeEvent: { layout: { width: 360, height: 513 } },
+      });
+
+      const renderedBubbles = view.getAllByLabelText(new RegExp(`^bubble-scaled-${fontScale}-`));
+      expect(renderedBubbles).toHaveLength(8);
+      for (const bubble of renderedBubbles) {
+        expect(bubble).toHaveStyle({ width: 109, height: 109 });
+      }
+      expect(view.queryByLabelText(/ほか.*件のリマインダー/)).not.toBeOnTheScreen();
+    }
   });
 });

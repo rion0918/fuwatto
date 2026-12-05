@@ -6,16 +6,17 @@ import { type AppTheme, appThemes } from '../../constants/colors';
 
 type AppScreenProps = PropsWithChildren<{
   theme?: AppTheme;
+  horizontalPadding?: number;
 }>;
 
-export function AppScreen({ children, theme = 'lavender' }: AppScreenProps) {
+export function AppScreen({ children, theme = 'lavender', horizontalPadding }: AppScreenProps) {
   const colors = appThemes[theme];
   const { width } = useWindowDimensions();
-  const horizontalPadding = width <= 360 ? 16 : 20;
+  const resolvedHorizontalPadding = horizontalPadding ?? (width <= 360 ? 16 : 20);
 
   return (
     <SafeAreaView className="flex-1" style={{ backgroundColor: colors.background }}>
-      <View className="flex-1 pt-[8px]" style={{ paddingHorizontal: horizontalPadding }}>
+      <View className="flex-1 pt-[8px]" style={{ paddingHorizontal: resolvedHorizontalPadding }}>
         {children}
       </View>
     </SafeAreaView>

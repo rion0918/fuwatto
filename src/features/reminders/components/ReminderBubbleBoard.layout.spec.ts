@@ -2,10 +2,17 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { assertSourceIncludes, readSource } from '../../../test-utils/sourceAssertions';
-import { getReminderBubbleDimensions } from '../utils/reminderBubbleVisuals';
+import {
+  getReminderBubbleDimensions,
+  resolveReminderBubbleDensity,
+} from '../utils/reminderBubbleVisuals';
 import {
   DENSE_FLOATING_SLOTS,
   FLOATING_SLOTS,
+  MAX_DENSE_SOFT_OVERLAP_RATIO,
+  MAX_EDGE_CLEARANCE,
+  MAX_SOFT_OVERLAP_RATIO,
+  MIN_EDGE_CLEARANCE,
   getEdgeClearance,
   getTemporalYRatio,
   getVerticalEdgeClearance,
@@ -407,5 +414,148 @@ test('empty board metrics preserve portrait proportions and fit compact landscap
       totalHeight <= boardSize.height,
       `${boardSize.width}x${boardSize.height}: ${totalHeight}`,
     );
+  }
+});
+
+test('full-bleed horizontal edge clearance avoids screen-edge clipping without wasting width', () => {
+  assert.equal(MIN_EDGE_CLEARANCE, 8);
+  assert.equal(MAX_EDGE_CLEARANCE, 12);
+  assert.equal(getEdgeClearance({ width: 288, height: 258 }), 8);
+  assert.equal(getEdgeClearance({ width: 360, height: 513 }), 9);
+  assert.equal(getEdgeClearance({ width: 390, height: 545 }), 10);
+  assert.equal(getEdgeClearance({ width: 768, height: 900 }), 12);
+});
+
+test('homeTimeline removes bottomBoundaryPenalty while natural mode keeps it', () => {
+  assertSourceIncludes(layoutSource, [
+    /const bottomBoundaryPenalty =\s*verticalLayoutMode === 'homeTimeline'\s*\?\s*0/,
+    /const lowerRightPenalty =\s*verticalLayoutMode === 'homeTimeline'\s*\?\s*0/,
+  ]);
+});
+
+test('390x844 full-bleed board fits 10-12 standard titles and 6+ long titles without overflow', () => {
+  const fullBleedBoards = [
+    { width: 390, height: 545 }, // iPhone 15 Pro safe area without past entry
+    { width: 390, height: 509 }, // iPhone 14 safe area with ADR 0008 past entry
+  ];
+
+  for (const boardSize of fullBleedBoards) {
+    const horizontalClearance = getEdgeClearance(boardSize);
+
+    for (const count of [10, 12]) {
+      const density = resolveReminderBubbleDensity(count);
+      const items = Array.from({ length: count }, (_, index) => ({
+        id: `standard-${count}-${index}`,
+        dimensions: getReminderBubbleDimensions(
+          8,
+          boardSize.width,
+          boardSize.height,
+          undefined,
+          1,
+          density,
+        ),
+      }));
+      const layouts = makeFittingBubbleLayout(items, boardSize, 'homeTimeline');
+      assert.ok(layouts, `${boardSize.width}x${boardSize.height}: ${count} standard titles`);
+      assert.equal(layouts.length, count);
+
+      const verticalClearance = getVerticalEdgeClearance(boardSize, 'homeTimeline', count);
+      const allowedOverlap = count > 7 ? MAX_DENSE_SOFT_OVERLAP_RATIO : MAX_SOFT_OVERLAP_RATIO;
+      layouts.forEach((layout, index) => {
+        const { width, height, collisionSize } = items[index].dimensions;
+        assert.ok(layout.left >= horizontalClearance);
+        assert.ok(layout.left + width <= boardSize.width - horizontalClearance);
+        assert.ok(layout.top >= verticalClearance);
+        assert.ok(layout.top + height <= boardSize.height - verticalClearance);
+        if (index > 0) assert.ok(layout.centerY >= layouts[index - 1].centerY);
+        for (let otherIndex = 0; otherIndex < index; otherIndex += 1) {
+          const other = layouts[otherIndex];
+          const otherSize = items[otherIndex].dimensions.collisionSize;
+          const minimumDistance =
+            (collisionSize + otherSize) / 2 -
+            Math.min(collisionSize, otherSize) * allowedOverlap +
+            10;
+          assert.ok(
+            Math.hypot(layout.centerX - other.centerX, layout.centerY - other.centerY) >=
+              minimumDistance,
+          );
+        }
+      });
+    }
+
+    for (const visualLength of [16, 28]) {
+      const count = 6;
+      const density = resolveReminderBubbleDensity(count);
+      const items = Array.from({ length: count }, (_, index) => ({
+        id: `long-${visualLength}-${index}`,
+        dimensions: getReminderBubbleDimensions(
+          visualLength,
+          boardSize.width,
+          boardSize.height,
+          undefined,
+          1,
+          density,
+        ),
+      }));
+      const layouts = makeFittingBubbleLayout(items, boardSize, 'homeTimeline');
+      assert.ok(layouts, `${boardSize.width}x${boardSize.height}: 6 titles len=${visualLength}`);
+      assert.equal(layouts.length, 6);
+    }
+  }
+});
+
+test('narrow 360dp board with enlarged font scale (1.2x-1.3x) keeps bubbles non-overlapping and in bounds', () => {
+  const boardSize = { width: 360, height: 513 };
+  const horizontalClearance = getEdgeClearance(boardSize);
+
+  for (const fontScale of [1.2, 1.3]) {
+    for (const [label, lengths] of [
+      ['8 standard', Array(8).fill(8)],
+      ['6 long', Array(6).fill(16)],
+      ['6 veryLong', Array(6).fill(28)],
+      ['10 mixed', [3, 8, 10, 15, 6, 9, 18, 4, 11, 7]],
+    ] as const) {
+      const density = resolveReminderBubbleDensity(lengths.length);
+      const items = lengths.map((length, index) => ({
+        id: `narrow-${label}-${index}`,
+        dimensions: getReminderBubbleDimensions(
+          length,
+          boardSize.width,
+          boardSize.height,
+          undefined,
+          fontScale,
+          density,
+        ),
+      }));
+      const layouts = makeFittingBubbleLayout(items, boardSize, 'homeTimeline');
+      assert.ok(layouts, `360x513 @${fontScale}x: ${label}`);
+      const verticalClearance = getVerticalEdgeClearance(boardSize, 'homeTimeline', items.length);
+      const allowedOverlap =
+        items.length > 7 ? MAX_DENSE_SOFT_OVERLAP_RATIO : MAX_SOFT_OVERLAP_RATIO;
+
+      layouts.forEach((layout, index) => {
+        const { width, height, collisionSize } = items[index].dimensions;
+        assert.ok(layout.left >= horizontalClearance);
+        assert.ok(layout.left + width <= boardSize.width - horizontalClearance);
+        assert.ok(layout.top >= verticalClearance);
+        assert.ok(layout.top + height <= boardSize.height - verticalClearance);
+        for (let otherIndex = 0; otherIndex < index; otherIndex += 1) {
+          const other = layouts[otherIndex];
+          const otherSize = items[otherIndex].dimensions.collisionSize;
+          const minimumDistance =
+            (collisionSize + otherSize) / 2 -
+            Math.min(collisionSize, otherSize) * allowedOverlap +
+            10;
+          const distance = Math.hypot(
+            layout.centerX - other.centerX,
+            layout.centerY - other.centerY,
+          );
+          assert.ok(
+            distance >= minimumDistance,
+            `overlap between ${index} and ${otherIndex} at ${fontScale}x (${label}): dist=${distance.toFixed(1)} < min=${minimumDistance.toFixed(1)}`,
+          );
+        }
+      });
+    }
   }
 });

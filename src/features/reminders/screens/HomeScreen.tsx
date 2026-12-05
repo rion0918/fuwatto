@@ -6,7 +6,6 @@ import {
   Alert,
   BackHandler,
   Image,
-  ImageBackground,
   Linking,
   Platform,
   Pressable,
@@ -44,16 +43,16 @@ import {
   formatReminderBubbleDateTime,
   formatReminderDetailAccessibilityDateTime,
 } from '../utils/reminderDateFormat';
+import { MAX_BUBBLE_FONT_SCALE } from '../utils/reminderBubbleVisuals';
 import { getNextAvailableTimeForToday } from '../utils/reminderTimePresets';
 import { triggerReminderSelectionHaptic } from '../utils/reminderSelectionFeedback';
 import { FREE_ACTIVE_REMINDER_LIMIT } from '../../purchases/domain/proAccess';
 import { useRaiseToSpeakCalibration } from '../hooks/useRaiseToSpeakCalibration';
 
 const appIcon = require('../../../../assets/app-icon.png');
-const reminderDetailBubbles = require('../../../../assets/reminder-detail-bubbles.png');
-const HOME_ADD_BUTTON_SIZE = 64;
-const HOME_BOTTOM_CONTROLS_OFFSET = 28;
-const HOME_BUBBLE_CONTROLS_GAP = 12;
+const HOME_ADD_BUTTON_SIZE = 58;
+const HOME_BOTTOM_CONTROLS_OFFSET = 12;
+const HOME_BUBBLE_CONTROLS_GAP = 8;
 const HOME_BUBBLE_BOARD_BOTTOM_RESERVE =
   HOME_ADD_BUTTON_SIZE + HOME_BOTTOM_CONTROLS_OFFSET + HOME_BUBBLE_CONTROLS_GAP;
 const MAX_VISIBLE_HOME_BUBBLES = 12;
@@ -1075,9 +1074,10 @@ export function HomeScreen() {
     ? `次のリマインド、${nextReminder.title}、${formatReminderDetailAccessibilityDateTime(nextReminder.targetAt, new Date(), nextReminder.allDay)}`
     : undefined;
   const isCompactPhoneWidth = windowWidth <= 360;
+  const contentHorizontalPadding = isCompactPhoneWidth ? 16 : 20;
 
   return (
-    <AppScreen theme={settings?.theme ?? 'lavender'}>
+    <AppScreen theme={settings?.theme ?? 'lavender'} horizontalPadding={0}>
       <View pointerEvents="none" className="absolute inset-0">
         <View
           className="absolute rounded-full border border-[rgba(255,255,255,0.42)] bg-[rgba(255,255,255,0.22)]"
@@ -1093,7 +1093,10 @@ export function HomeScreen() {
         />
       </View>
 
-      <View className="shrink-0 flex-row items-center justify-between pt-[8px]">
+      <View
+        className="shrink-0 flex-row items-center justify-between pt-[8px]"
+        style={{ paddingHorizontal: contentHorizontalPadding }}
+      >
         <View className="min-w-0 flex-1 flex-row items-center gap-[12px]">
           <Image source={appIcon} className="h-[54px] w-[54px] rounded-[15px]" />
           <View className="min-w-0 flex-1">
@@ -1136,31 +1139,35 @@ export function HomeScreen() {
       </View>
 
       {departureNoticeError && !isOnboardingGatePending && !isSelectionMode ? (
-        <Pressable
-          cssInterop={false}
-          accessibilityRole="button"
-          accessibilityLabel="空へかえった泡を再読み込み"
-          onPress={() => void refreshDepartureNotices()}
-          style={styles.departureError}
-        >
-          <Text accessibilityRole="alert" style={styles.departureErrorText}>
-            {departureNoticeError}
-          </Text>
-          <Text style={styles.departureRetry}>再読み込み</Text>
-        </Pressable>
+        <View style={{ paddingHorizontal: contentHorizontalPadding }}>
+          <Pressable
+            cssInterop={false}
+            accessibilityRole="button"
+            accessibilityLabel="空へかえった泡を再読み込み"
+            onPress={() => void refreshDepartureNotices()}
+            style={styles.departureError}
+          >
+            <Text accessibilityRole="alert" style={styles.departureErrorText}>
+              {departureNoticeError}
+            </Text>
+            <Text style={styles.departureRetry}>再読み込み</Text>
+          </Pressable>
+        </View>
       ) : null}
       {departureNotices.length > 0 && !isOnboardingGatePending && !isSelectionMode ? (
-        <ReminderReviewEntry
-          kind="departed"
-          count={departureNotices.length}
-          preview={`${departureNotices[0].title}${departureNotices.length > 1 ? ` ほか${departureNotices.length - 1}件` : ''}`}
-          onPress={() => setIsDepartureSheetOpen(true)}
-          disabled={isSaving || isSelectionBusy}
-        />
+        <View style={{ paddingHorizontal: contentHorizontalPadding }}>
+          <ReminderReviewEntry
+            kind="departed"
+            count={departureNotices.length}
+            preview={`${departureNotices[0].title}${departureNotices.length > 1 ? ` ほか${departureNotices.length - 1}件` : ''}`}
+            onPress={() => setIsDepartureSheetOpen(true)}
+            disabled={isSaving || isSelectionBusy}
+          />
+        </View>
       ) : null}
 
       {nextReminder ? (
-        <View className="mt-[18px] shrink-0">
+        <View className="mt-[8px] shrink-0" style={{ paddingHorizontal: contentHorizontalPadding }}>
           <Pressable
             cssInterop={false}
             accessibilityRole="button"
@@ -1170,35 +1177,50 @@ export function HomeScreen() {
             disabled={isSelectionMode || isSelectionBusy}
             onPress={() => setSelectedReminderId(nextReminder.id)}
             style={({ pressed }) => [
-              styles.nextReminderCard,
-              isSelectionMode ? styles.nextReminderCardInactive : null,
-              pressed ? styles.nextReminderCardPressed : null,
+              styles.nextReminderPill,
+              isCompactPhoneWidth ? styles.nextReminderPillCompact : null,
+              isSelectionMode ? styles.nextReminderPillInactive : null,
+              pressed ? styles.nextReminderPillPressed : null,
             ]}
           >
-            <ImageBackground
-              source={reminderDetailBubbles}
-              resizeMode="cover"
-              style={styles.nextReminderBackground}
-              imageStyle={styles.nextReminderBackgroundImage}
+            <View
+              style={[
+                styles.nextReminderBadge,
+                isCompactPhoneWidth ? styles.nextReminderBadgeCompact : null,
+              ]}
             >
-              <View style={styles.nextReminderIcon}>
-                <Ionicons name="notifications-outline" size={19} color={palette.lavenderDeep} />
-              </View>
-              <View style={styles.nextReminderContent}>
-                <Text style={styles.nextReminderKicker}>次のリマインド</Text>
-                <Text numberOfLines={1} ellipsizeMode="tail" style={styles.nextReminderTitle}>
-                  {nextReminder.title}
-                </Text>
-              </View>
-              <Text numberOfLines={1} style={styles.nextReminderDateTime}>
-                {nextReminderLabel}
+              <Ionicons name="notifications-outline" size={15} color={palette.lavenderDeep} />
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={MAX_BUBBLE_FONT_SCALE}
+                style={styles.nextReminderKicker}
+              >
+                次
               </Text>
-            </ImageBackground>
+            </View>
+            <Text
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              maxFontSizeMultiplier={MAX_BUBBLE_FONT_SCALE}
+              style={styles.nextReminderTitle}
+            >
+              {nextReminder.title}
+            </Text>
+            <Text
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              maxFontSizeMultiplier={MAX_BUBBLE_FONT_SCALE}
+              style={styles.nextReminderDateTime}
+            >
+              {nextReminderLabel}
+            </Text>
+            <Ionicons name="chevron-forward" size={15} color={palette.muted} />
           </Pressable>
         </View>
       ) : null}
 
       <View
+        testID="home-bubble-board-container"
         style={[styles.bubbleBoardContainer, isEmptyHome ? styles.bubbleBoardContainerEmpty : null]}
       >
         <ReminderBubbleBoard
@@ -1223,12 +1245,17 @@ export function HomeScreen() {
           verticalLayoutMode="homeTimeline"
         />
         {pastReminders.length > 0 && !isSelectionMode && !loading && !error ? (
-          <ReminderReviewEntry
-            kind="past"
-            count={pastReminders.length}
-            onPress={openPastReminders}
-            disabled={isSaving || isSelectionBusy}
-          />
+          <View
+            testID="home-past-reminders-entry-container"
+            style={{ paddingHorizontal: contentHorizontalPadding }}
+          >
+            <ReminderReviewEntry
+              kind="past"
+              count={pastReminders.length}
+              onPress={openPastReminders}
+              disabled={isSaving || isSelectionBusy}
+            />
+          </View>
         ) : null}
       </View>
 
@@ -1276,12 +1303,14 @@ export function HomeScreen() {
         />
       ) : !isEmptyHome ? (
         <View
+          testID="home-bottom-controls"
+          pointerEvents="box-none"
           style={[styles.bottomControls, isCompactPhoneWidth ? styles.bottomControlsCompact : null]}
         >
           <View
             accessibilityLabel="シャボン玉の色。今日、明日、2から3日後、4日以上先"
             accessibilityRole="text"
-            className="min-h-[54px] flex-row items-center justify-around gap-[6px] rounded-[24px] border border-app-line bg-app-white px-[12px]"
+            className="min-h-[48px] flex-row items-center justify-around gap-[6px] rounded-[24px] px-[12px]"
             style={[styles.dueLegend, isCompactPhoneWidth ? styles.dueLegendCompact : null]}
           >
             {dueLegendItems.map((item) => (
@@ -1316,7 +1345,7 @@ export function HomeScreen() {
             disabled={isAddButtonDisabled}
             hitSlop={8}
             onPress={handlePressAdd}
-            className="h-[64px] w-[64px] shrink-0 items-center justify-center rounded-[32px]"
+            className="shrink-0 items-center justify-center"
             style={({ pressed }) => [
               styles.addButton,
               pressed && !isAddButtonDisabled ? styles.addButtonPressed : null,
@@ -1329,7 +1358,7 @@ export function HomeScreen() {
               end={{ x: 0.5, y: 1 }}
               style={styles.addButtonSurface}
             >
-              <Ionicons name="add" size={30} color={addButtonVisualTokens.text} />
+              <Ionicons name="add" size={28} color={addButtonVisualTokens.text} />
             </LinearGradient>
           </Pressable>
         </View>
@@ -1410,70 +1439,68 @@ const styles = StyleSheet.create({
     opacity: 0.82,
     transform: [{ translateY: 1 }, { scale: 0.94 }],
   },
-  nextReminderCard: {
-    minHeight: 68,
+  nextReminderPill: {
+    minHeight: 44,
     overflow: 'hidden',
-    borderRadius: 24,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 22,
     borderWidth: 1,
-    borderColor: 'rgba(211,213,251,0.72)',
-    backgroundColor: palette.lavender,
+    borderColor: 'rgba(211,213,251,0.82)',
+    backgroundColor: 'rgba(255,255,255,0.84)',
     shadowColor: palette.ink,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.06,
-    shadowRadius: 12,
-    elevation: 2,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 1,
   },
-  nextReminderCardPressed: {
+  nextReminderPillCompact: {
+    gap: 6,
+    paddingHorizontal: 10,
+  },
+  nextReminderPillPressed: {
     opacity: 0.88,
     transform: [{ scale: 0.99 }],
   },
-  nextReminderCardInactive: {
+  nextReminderPillInactive: {
     opacity: 0.62,
   },
-  nextReminderBackground: {
-    minHeight: 68,
+  nextReminderBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-  },
-  nextReminderBackgroundImage: {
-    borderRadius: 23,
-  },
-  nextReminderIcon: {
-    width: 40,
-    height: 40,
     flexShrink: 0,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.84)',
-    backgroundColor: 'rgba(255,255,255,0.68)',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    backgroundColor: palette.lavender,
   },
-  nextReminderContent: {
-    minWidth: 0,
-    flex: 1,
-    justifyContent: 'center',
-    marginLeft: 12,
+  nextReminderBadgeCompact: {
+    gap: 3,
+    paddingHorizontal: 6,
   },
   nextReminderKicker: {
     color: palette.lavenderDeep,
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '600',
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '700',
   },
   nextReminderTitle: {
+    flex: 1,
+    minWidth: 0,
     color: palette.ink,
-    fontSize: 15,
-    lineHeight: 21,
+    fontSize: 14,
+    lineHeight: 20,
     fontWeight: '700',
   },
   nextReminderDateTime: {
-    flexShrink: 0,
-    marginLeft: 10,
+    flexShrink: 1,
+    maxWidth: '45%',
     color: palette.inkSecondary,
-    fontSize: 13,
+    fontSize: 12,
     lineHeight: 18,
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
@@ -1481,26 +1508,26 @@ const styles = StyleSheet.create({
   },
   bubbleBoardContainer: {
     flex: 1,
-    marginTop: 14,
-    marginBottom: HOME_BUBBLE_BOARD_BOTTOM_RESERVE,
+    marginTop: 6,
+    paddingBottom: HOME_BUBBLE_BOARD_BOTTOM_RESERVE,
     overflow: 'visible',
   },
   bubbleBoardContainerEmpty: {
-    marginBottom: 0,
+    paddingBottom: 0,
   },
   bottomControls: {
     position: 'absolute',
-    left: 24,
-    right: 24,
+    left: 20,
+    right: 20,
     bottom: HOME_BOTTOM_CONTROLS_OFFSET,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
   },
   selectionControls: {
     position: 'absolute',
-    left: 24,
-    right: 24,
+    left: 20,
+    right: 20,
     bottom: HOME_BOTTOM_CONTROLS_OFFSET,
   },
   bottomControlsCompact: {
@@ -1510,11 +1537,14 @@ const styles = StyleSheet.create({
   dueLegend: {
     flex: 1,
     minWidth: 0,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.88)',
+    backgroundColor: 'rgba(255,255,255,0.78)',
     shadowColor: palette.ink,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.06,
-    shadowRadius: 10,
-    elevation: 1,
+    shadowRadius: 12,
+    elevation: 2,
   },
   dueLegendCompact: {
     paddingHorizontal: 8,
@@ -1526,6 +1556,9 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
   },
   addButton: {
+    width: HOME_ADD_BUTTON_SIZE,
+    height: HOME_ADD_BUTTON_SIZE,
+    borderRadius: HOME_ADD_BUTTON_SIZE / 2,
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: addButtonVisualTokens.border,
@@ -1540,7 +1573,8 @@ const styles = StyleSheet.create({
     height: '100%',
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 32,
+    borderRadius: HOME_ADD_BUTTON_SIZE / 2,
+    opacity: 0.94,
   },
   addButtonDisabled: {
     opacity: 0.5,

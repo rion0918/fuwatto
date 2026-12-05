@@ -115,3 +115,33 @@ test('bubble title and time cap font scaling and prevent time wrapping or clip t
   expect(bubbleTime.props.numberOfLines).toBe(1);
   expect(bubbleTime.props.ellipsizeMode).toBe('tail');
 });
+
+test('compact density keeps font scale cap, minimum readable font size, and single-line tail time', async () => {
+  const reminder = makeReminder('牛乳と卵を買う');
+  const view = await render(
+    <ReminderBubble
+      reminder={reminder}
+      index={0}
+      size={104}
+      width={104}
+      height={104}
+      density="compact"
+      currentDate={new Date(2030, 4, 12, 10)}
+      onPress={jest.fn()}
+    />,
+  );
+
+  const bubbleTitle = view.getByText('牛乳と卵を買う');
+  const bubbleTime = view.getByText('今日 12:00');
+
+  expect(bubbleTitle.props.maxFontSizeMultiplier).toBe(1.2);
+  expect(bubbleTitle.props.minimumFontScale).toBe(1);
+  expect(bubbleTitle.props.adjustsFontSizeToFit).toBe(false);
+  expect(bubbleTitle.props.numberOfLines).toBe(2);
+  expect(bubbleTitle.props.ellipsizeMode).toBe('tail');
+  expect(bubbleTitle).toHaveStyle({ fontSize: 18, lineHeight: 22 });
+  expect(bubbleTime.props.maxFontSizeMultiplier).toBe(1.2);
+  expect(bubbleTime.props.numberOfLines).toBe(1);
+  expect(bubbleTime.props.ellipsizeMode).toBe('tail');
+  expect(bubbleTime).toHaveStyle({ fontSize: 12, marginTop: 4 });
+});

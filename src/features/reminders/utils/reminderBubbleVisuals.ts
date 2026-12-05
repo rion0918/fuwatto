@@ -1,4 +1,11 @@
 export const MAX_BUBBLE_FONT_SCALE = 1.2;
+export const COMPACT_BUBBLE_THRESHOLD = 7;
+
+export type ReminderBubbleDensity = 'spacious' | 'compact';
+
+export function resolveReminderBubbleDensity(itemCount: number): ReminderBubbleDensity {
+  return itemCount >= COMPACT_BUBBLE_THRESHOLD ? 'compact' : 'spacious';
+}
 
 export type ReminderBubbleTypography = {
   titleFontSize: number;
@@ -49,40 +56,67 @@ export function getReminderBubbleDimensions(
   boardHeight: number,
   measuredTitleHeight?: number,
   fontScale = 1,
+  density: ReminderBubbleDensity = 'spacious',
 ): ReminderBubbleDimensions {
   const bucket = getTitleBucket(titleVisualLength);
-  const baseSize =
-    bucket === 'short' ? 96 : bucket === 'medium' ? 112 : bucket === 'long' ? 128 : 148;
+  const isCompact = density === 'compact';
+  const baseSize = isCompact
+    ? bucket === 'short'
+      ? 90
+      : bucket === 'medium'
+        ? 104
+        : bucket === 'long'
+          ? 114
+          : 124
+    : bucket === 'short'
+      ? 96
+      : bucket === 'medium'
+        ? 112
+        : bucket === 'long'
+          ? 124
+          : 140;
   const titleFontSize = bucket === 'short' ? 20 : bucket === 'medium' ? 18 : 16;
   const titleLineHeight = titleFontSize + 4;
-  const baseTitleLineCount =
-    bucket === 'short' ? 1 : bucket === 'medium' ? 2 : bucket === 'long' ? 4 : 5;
+  // 実描画は short が 1 行、medium/long/veryLong は 2 行省略（tail）なので過大見積りしない。
   const renderedTitleLineCount = bucket === 'short' ? 1 : 2;
   const effectiveFontScale = clamp(fontScale, 1, MAX_BUBBLE_FONT_SCALE);
   const measuredTextHeight =
-    measuredTitleHeight ??
-    Math.max(
-      titleLineHeight * baseTitleLineCount,
-      titleLineHeight * renderedTitleLineCount * effectiveFontScale,
-    );
-  const contentHeight = measuredTextHeight + 36 + 6 + 20 * effectiveFontScale;
-  const edgeClearance = Math.min(boardWidth, boardHeight) * 0.055;
+    measuredTitleHeight ?? titleLineHeight * renderedTitleLineCount * effectiveFontScale;
+  const paddingReserve = isCompact ? 28 : 36;
+  const timeMarginTop = isCompact ? 4 : 6;
+  const contentHeight =
+    measuredTextHeight + paddingReserve + timeMarginTop + 20 * effectiveFontScale;
+  const edgeClearance = clamp(Math.min(boardWidth, boardHeight) * 0.025, 8, 12);
+  const minBubbleSize = isCompact ? 84 : 88;
   const height = Math.round(
     clamp(
       Math.max(baseSize, contentHeight),
-      88,
-      Math.max(88, Math.min(boardHeight - edgeClearance * 2, 180)),
+      minBubbleSize,
+      Math.max(minBubbleSize, Math.min(boardHeight - edgeClearance * 2, 180)),
     ),
   );
   const aspectRatio =
     bucket === 'short' || bucket === 'medium' ? 1 : bucket === 'long' ? 1.1 : 1.15;
-  const widthHint =
-    bucket === 'short' ? 80 : bucket === 'medium' ? 112 : bucket === 'long' ? 128 : 148;
-  const width = Math.round(
+  const widthHint = isCompact
+    ? bucket === 'short'
+      ? 80
+      : bucket === 'medium'
+        ? 104
+        : bucket === 'long'
+          ? 114
+          : 124
+    : bucket === 'short'
+      ? 80
+      : bucket === 'medium'
+        ? 112
+        : bucket === 'long'
+          ? 124
+          : 140;
+  const width = Math.floor(
     clamp(
       Math.max(widthHint, height * aspectRatio),
-      Math.min(88, boardWidth),
-      Math.max(Math.min(boardWidth - edgeClearance * 2, 180), Math.min(88, boardWidth)),
+      Math.min(minBubbleSize, boardWidth),
+      Math.max(Math.min(boardWidth - edgeClearance * 2, 180), Math.min(minBubbleSize, boardWidth)),
     ),
   );
 
@@ -97,13 +131,17 @@ export function getReminderBubbleTypography(
   width: number,
   height: number,
   titleVisualLength: number,
+  density: ReminderBubbleDensity = 'spacious',
 ): ReminderBubbleTypography {
   const isShortTitle = titleVisualLength <= 4;
   const isMediumTitle = titleVisualLength <= 12;
+  const isCompact = density === 'compact';
   const titleLineCount = isShortTitle ? 1 : 2;
   const titleFontSize = isShortTitle ? 20 : isMediumTitle ? 18 : 16;
   const timeFontSize = 12;
-  const baseBubblePadding = clamp(Math.min(height, width) * 0.1, 10, 14);
+  const baseBubblePadding = isCompact
+    ? clamp(Math.min(height, width) * 0.085, 8, 12)
+    : clamp(Math.min(height, width) * 0.1, 10, 14);
 
   return {
     titleFontSize: Math.round(titleFontSize),
@@ -117,7 +155,7 @@ export function getReminderBubbleTypography(
     timeLineCount: 1,
     timeMaxFontSizeMultiplier: MAX_BUBBLE_FONT_SCALE,
     timeEllipsizeMode: 'tail',
-    timeMarginTop: 6,
+    timeMarginTop: isCompact ? 4 : 6,
     bubblePadding: Math.round(baseBubblePadding),
   };
 }
