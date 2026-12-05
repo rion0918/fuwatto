@@ -121,6 +121,31 @@ test('startup adds the notice table to an existing database without losing remin
   expect(await repository.listDepartureNotices()).toEqual([]);
 });
 
+test('v8 settings default to bubbles and persist the list mode across startup', async () => {
+  const columns = mockDatabase.prepare('PRAGMA table_info(app_settings)').all();
+  if (columns.some((column) => column.name === 'home_view_mode')) {
+    mockDatabase.exec('ALTER TABLE app_settings DROP COLUMN home_view_mode;');
+  }
+  mockDatabase.exec('PRAGMA user_version = 8;');
+  await initializeDatabase({ ...mockConnection });
+
+  expect((await sqliteSettingsRepository.get()).homeViewMode).toBe('bubble');
+  expect(mockDatabase.prepare('PRAGMA user_version').get()).toEqual({ user_version: 9 });
+  await Promise.all([
+    sqliteSettingsRepository.update({ homeViewMode: 'list' }),
+    sqliteSettingsRepository.update({ defaultTargetTime: '07:00' }),
+  ]);
+
+  mockDatabase.close();
+  mockDatabase = new DatabaseSync(mockDatabasePath);
+  await initializeDatabase({ ...mockConnection });
+  expect(await sqliteSettingsRepository.get()).toMatchObject({
+    defaultTargetTime: '07:00',
+    homeViewMode: 'list',
+  });
+  await sqliteSettingsRepository.update({ homeViewMode: 'bubble', defaultTargetTime: '08:00' });
+});
+
 test('expiration skips a reminder rescheduled after the expired scan', async () => {
   insert('moved');
   expect((await repository.listExpired(now)).map((item) => item.id)).toContain('moved');

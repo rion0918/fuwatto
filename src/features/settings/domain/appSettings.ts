@@ -3,6 +3,7 @@ import type { AppTheme } from '../../../shared/domain/appTheme';
 
 export type { AppTheme } from '../../../shared/domain/appTheme';
 export type AnalyticsConsent = 'unknown' | 'granted' | 'denied';
+export type HomeViewMode = 'bubble' | 'list';
 
 export type AppSettings = {
   id: string;
@@ -19,6 +20,7 @@ export type AppSettings = {
   raiseToSpeakOnboardingCompleted: boolean;
   analyticsConsent: AnalyticsConsent;
   theme: AppTheme;
+  homeViewMode: HomeViewMode;
 };
 
 export type UpdateAppSettingsInput = Partial<Omit<AppSettings, 'id'>>;

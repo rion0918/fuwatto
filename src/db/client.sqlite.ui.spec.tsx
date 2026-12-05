@@ -62,7 +62,7 @@ const { initializeDatabase } =
   require('./client') as typeof import('./client');
 
 describe('initializeDatabase notification permission compatibility', () => {
-  it('adds compatibility columns, records v6, and is idempotent on rerun', async () => {
+  it('adds compatibility columns without lowering the migrated version and is idempotent on rerun', async () => {
     const fake = makeDatabase(4, [
       'id',
       'notification_sound_enabled',
@@ -75,7 +75,7 @@ describe('initializeDatabase notification permission compatibility', () => {
 
     await initializeDatabase(fake.database);
 
-    expect(fake.getVersion()).toBe(6);
+    expect(fake.getVersion()).toBe(9);
     expect(fake.getColumns()).toContain('notification_permission_intro_seen');
     expect(fake.getDefinition('notification_permission_intro_seen')).toBe(
       'INTEGER NOT NULL DEFAULT 0',
@@ -86,7 +86,7 @@ describe('initializeDatabase notification permission compatibility', () => {
     const statementCount = fake.statements.length;
     await initializeDatabase(fake.database);
 
-    expect(fake.getVersion()).toBe(6);
+    expect(fake.getVersion()).toBe(9);
     expect(fake.statements).toHaveLength(statementCount);
     expect(
       fake.statements.filter((statement) =>

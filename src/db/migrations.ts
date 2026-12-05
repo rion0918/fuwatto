@@ -4,10 +4,11 @@ export type MigrationDatabase = {
   getAllAsync<T>(sql: string): Promise<T[]>;
 };
 
-const CURRENT_DATABASE_VERSION = 8;
+const CURRENT_DATABASE_VERSION = 9;
+const ADD_HOME_VIEW_MODE =
+  "ALTER TABLE app_settings ADD COLUMN home_view_mode TEXT NOT NULL DEFAULT 'bubble';";
 
 async function repairCurrentSchema(database: MigrationDatabase) {
-  let repaired = false;
   const reminderColumns = await database.getAllAsync<{ name: string }>(
     'PRAGMA table_info(reminders)',
   );
@@ -15,7 +16,6 @@ async function repairCurrentSchema(database: MigrationDatabase) {
     await database.execAsync(
       'ALTER TABLE reminders ADD COLUMN all_day INTEGER NOT NULL DEFAULT 0;',
     );
-    repaired = true;
   }
 
   let settingsColumns = await database.getAllAsync<{ name: string }>(
@@ -38,28 +38,25 @@ async function repairCurrentSchema(database: MigrationDatabase) {
       'raise_to_speak_onboarding_completed',
       'ALTER TABLE app_settings ADD COLUMN raise_to_speak_onboarding_completed INTEGER NOT NULL DEFAULT 0;',
     ],
+    ['home_view_mode', ADD_HOME_VIEW_MODE],
   ] as const;
 
   for (const [name, statement] of settingsRepairs) {
     if (settingsColumns.some((column) => column.name === name)) continue;
     await database.execAsync(statement);
-    repaired = true;
     settingsColumns = [...settingsColumns, { name }];
   }
-
-  return repaired;
 }
 
 export async function runDatabaseMigrations(database: MigrationDatabase) {
   const result = await database.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
   const initialVersion = result?.user_version ?? 0;
   let version = initialVersion;
-  if (version >= CURRENT_DATABASE_VERSION) {
-    const repaired = await repairCurrentSchema(database);
-    if (!repaired) {
-      return;
+  if (version >= 8) {
+    await repairCurrentSchema(database);
+    if (version < CURRENT_DATABASE_VERSION) {
+      await database.execAsync(`PRAGMA user_version = ${CURRENT_DATABASE_VERSION};`);
     }
-    await database.execAsync(`PRAGMA user_version = ${CURRENT_DATABASE_VERSION};`);
     return;
   }
 
@@ -211,9 +208,14 @@ export async function runDatabaseMigrations(database: MigrationDatabase) {
       await database.execAsync('UPDATE app_settings SET raise_to_speak_onboarding_completed = 1;');
     }
     await database.execAsync(`PRAGMA user_version = 8;`);
-    version = 8;
   }
 
+  const settingsColumns = await database.getAllAsync<{ name: string }>(
+    'PRAGMA table_info(app_settings)',
+  );
+  if (!settingsColumns.some((column) => column.name === 'home_view_mode')) {
+    await database.execAsync(ADD_HOME_VIEW_MODE);
+  }
   const onboardingCompletedValue = isExistingDatabase ? 1 : 0;
   await database.execAsync(`
     INSERT OR IGNORE INTO app_settings (
@@ -233,4 +235,5 @@ export async function runDatabaseMigrations(database: MigrationDatabase) {
       theme
     ) VALUES ('default', '20:00', '09:00', '08:00', '12:00', '18:00', '20:00', 1, 0, 0, ${onboardingCompletedValue}, 'unknown', 0, 'lavender');
   `);
+  await database.execAsync(`PRAGMA user_version = ${CURRENT_DATABASE_VERSION};`);
 }

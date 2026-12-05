@@ -1,17 +1,7 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import {
-  ActivityIndicator,
-  Alert,
-  BackHandler,
-  Pressable,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Alert, BackHandler, Pressable, Platform, StyleSheet, Text, View } from 'react-native';
 
 import { useAppServices } from '../../../bootstrap/appServicesContext';
 import { AppScreen } from '../../../shared/components/AppScreen';
@@ -19,12 +9,11 @@ import { DEFAULT_TIME_PRESETS } from '../../../shared/utils/timePresets';
 import { palette } from '../../../constants/colors';
 import { useAppSettingsQuery as useAppSettings } from '../../settings/presentation/useAppSettingsQuery';
 import { ReminderDetailSheet } from '../components/ReminderDetailSheet';
+import { ReminderListView } from '../components/ReminderListView';
 import { ReminderSelectionBar } from '../components/ReminderSelectionBar';
 import { useRemindersQuery as useReminders } from '../presentation/useRemindersQuery';
-import { isReminderExpired, type Reminder } from '../domain/reminder';
+import type { Reminder } from '../domain/reminder';
 import { filterReminders, resolveReminderListFilter } from '../domain/reminderFilter';
-import { formatReminderDateTime } from '../utils/reminderDateFormat';
-import { getMsUntilNextDay, getReminderDueColor } from '../utils/reminderDueColor';
 import { triggerReminderSelectionHaptic } from '../utils/reminderSelectionFeedback';
 import {
   executeReminderBulkDelete,
@@ -63,8 +52,6 @@ export function ReminderListScreen() {
   const [selectedReminderId, setSelectedReminderId] = useState<string | null>(null);
   const [isSelectionMode, setIsSelectionMode] = useState(false);
   const [selectedReminderIds, setSelectedReminderIds] = useState<Set<string>>(() => new Set());
-  const [colorReferenceDate, setColorReferenceDate] = useState(() => new Date());
-  const longPressTriggeredIdRef = useRef<string | null>(null);
   const selectedReminder = reminders.find((reminder) => reminder.id === selectedReminderId) ?? null;
   const selectedReminderRef = useRef<Reminder | null>(null);
   const isSelectionModeRef = useRef(false);
@@ -76,7 +63,6 @@ export function ReminderListScreen() {
   );
   const selectedCount = selectedReminderIds.size;
   const isPastView = listFilter === 'past';
-  const hasPastReminders = displayedReminders.some((reminder) => isReminderExpired(reminder));
   const allRemindersSelected =
     displayedReminders.length > 0 && selectedCount === displayedReminders.length;
   const timePresets = useMemo(
@@ -104,16 +90,7 @@ export function ReminderListScreen() {
     }, [refreshSettings]),
   );
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setColorReferenceDate(new Date());
-    }, getMsUntilNextDay());
-
-    return () => clearTimeout(timer);
-  }, [colorReferenceDate]);
-
   const cancelSelection = useCallback(() => {
-    longPressTriggeredIdRef.current = null;
     setIsSelectionMode(false);
     setSelectedReminderIds(new Set());
   }, []);
@@ -370,148 +347,27 @@ export function ReminderListScreen() {
         </View>
       </View>
 
-      {loading ? (
-        <View className="flex-1 items-center justify-center px-[28px]">
-          <ActivityIndicator color={palette.ink} />
-          <Text className="mt-[10px] text-center text-[15px] font-medium leading-[23px] text-app-ink-secondary">
-            泡を並べています
-          </Text>
-        </View>
-      ) : error ? (
-        <View className="flex-1 items-center justify-center px-[28px]">
-          <Text className="text-center text-[18px] font-bold leading-[26px] text-app-ink">
-            うまく読めませんでした
-          </Text>
-          <Text className="mt-[8px] text-center text-[15px] font-medium leading-[23px] text-app-ink-secondary">
-            {error}
-          </Text>
-        </View>
-      ) : displayedReminders.length === 0 ? (
-        <View className="flex-1 items-center justify-center px-[28px]">
-          <View className="mb-[18px] h-[72px] w-[72px] items-center justify-center rounded-[36px] border border-app-line bg-app-white">
-            <Ionicons name="ellipse-outline" size={30} color={palette.lavenderDeep} />
-          </View>
-          <Text className="text-center text-[18px] font-bold leading-[26px] text-app-ink">
-            {isPastView ? '過ぎた予定はありません' : '浮いている泡はありません'}
-          </Text>
-          <Text className="mt-[8px] text-center text-[15px] font-medium leading-[23px] text-app-ink-secondary">
-            {isPastView
-              ? 'これからの予定はホームで確認できます'
-              : 'ホームからふわっと追加しましょう'}
-          </Text>
-        </View>
-      ) : (
-        <ScrollView contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
-          {displayedReminders.map((reminder, index) => {
-            const dueColor = getReminderDueColor(reminder.targetAt, colorReferenceDate);
-            const isSelected = selectedReminderIds.has(reminder.id);
-            const isPast = isReminderExpired(reminder);
-            const showSectionHeading =
-              !isPastView &&
-              hasPastReminders &&
-              (index === 0 || isPast !== isReminderExpired(displayedReminders[index - 1]));
-
-            return (
-              <Fragment key={reminder.id}>
-                {showSectionHeading ? (
-                  <Text accessibilityRole="header" style={styles.sectionHeading}>
-                    {isPast ? '過ぎた予定' : 'これからの予定'}
-                  </Text>
-                ) : null}
-                <Pressable
-                  accessibilityRole={isSelectionMode ? 'checkbox' : 'button'}
-                  accessibilityLabel={
-                    isSelectionMode
-                      ? `${reminder.title}を${isSelected ? '選択解除' : '選択'}`
-                      : `${isPast ? '過ぎた予定、' : ''}${reminder.title}の詳細を開く`
-                  }
-                  accessibilityHint={
-                    isSelectionMode
-                      ? 'タップして選択状態を切り替えます'
-                      : '長押しで複数選択できます'
-                  }
-                  accessibilityState={
-                    isSelectionMode
-                      ? { checked: isSelected, disabled: isDeletingReminders }
-                      : { disabled: isDeletingReminders }
-                  }
-                  onLongPress={() => {
-                    if (!isDeletingReminders && !isSelectionMode) {
-                      longPressTriggeredIdRef.current = reminder.id;
-                      enterSelectionMode(reminder.id);
-                    }
-                  }}
-                  onPress={() => {
-                    if (isDeletingReminders) return;
-                    if (longPressTriggeredIdRef.current === reminder.id) {
-                      longPressTriggeredIdRef.current = null;
-                      return;
-                    }
-                    if (isSelectionMode) {
-                      toggleReminderSelection(reminder.id);
-                    } else {
-                      setSelectedReminderId(reminder.id);
-                    }
-                  }}
-                  disabled={isDeletingReminders}
-                  className="mb-[10px] min-h-[72px] flex-row items-center gap-[12px] rounded-[20px] border border-app-line bg-app-white px-[14px] py-[10px]"
-                  style={({ pressed }) => [
-                    isSelected ? styles.listItemSelected : null,
-                    pressed ? styles.listItemPressed : null,
-                  ]}
-                >
-                  <View
-                    className="h-[44px] w-[44px] items-center justify-center overflow-hidden rounded-[22px] border"
-                    style={[
-                      styles.indexBubbleFallback,
-                      {
-                        backgroundColor: isPast ? palette.cloud : dueColor.background,
-                        borderColor: isPast ? palette.line : dueColor.border,
-                      },
-                    ]}
-                  >
-                    {isPast ? (
-                      <Ionicons name="time-outline" size={22} color={palette.inkSecondary} />
-                    ) : (
-                      <View className="absolute left-[10px] top-[8px] h-[8px] w-[14px] rotate-[-28deg] rounded-[7px] bg-[rgba(255,255,255,0.64)]" />
-                    )}
-                  </View>
-                  <View className="min-w-0 flex-1">
-                    <Text
-                      numberOfLines={isPast ? undefined : 1}
-                      className="text-[15px] font-bold leading-[22px] text-app-ink"
-                    >
-                      {reminder.title}
-                    </Text>
-                    <Text
-                      numberOfLines={isPast ? undefined : 1}
-                      className="mt-[3px] text-[13px] font-medium leading-[18px] text-app-ink-secondary"
-                      style={styles.tabularTime}
-                    >
-                      {formatReminderDateTime(reminder.targetAt, reminder.allDay)}
-                    </Text>
-                  </View>
-                  {isSelectionMode ? (
-                    <View
-                      className="h-[28px] w-[28px] items-center justify-center rounded-[14px] border"
-                      style={[
-                        styles.selectionIndicator,
-                        isSelected ? styles.selectionIndicatorSelected : null,
-                      ]}
-                    >
-                      {isSelected ? (
-                        <Ionicons name="checkmark" size={18} color={palette.white} />
-                      ) : null}
-                    </View>
-                  ) : (
-                    <Ionicons name="chevron-forward" size={18} color={palette.inkSecondary} />
-                  )}
-                </Pressable>
-              </Fragment>
-            );
-          })}
-        </ScrollView>
-      )}
+      <ReminderListView
+        reminders={displayedReminders}
+        loading={loading}
+        error={error}
+        emptyTitle={isPastView ? '過ぎた予定はありません' : '浮いている泡はありません'}
+        emptyMessage={
+          isPastView ? 'これからの予定はホームで確認できます' : 'ホームからふわっと追加しましょう'
+        }
+        isPastView={isPastView}
+        selectionMode={isSelectionMode}
+        selectedReminderIds={selectedReminderIds}
+        interactionDisabled={isDeletingReminders}
+        onReminderLongPress={(reminder) => enterSelectionMode(reminder.id)}
+        onReminderPress={(reminder) => {
+          if (isSelectionMode) {
+            toggleReminderSelection(reminder.id);
+          } else {
+            setSelectedReminderId(reminder.id);
+          }
+        }}
+      />
 
       {isSelectionMode && !loading && !error && displayedReminders.length > 0 ? (
         <ReminderSelectionBar
@@ -542,14 +398,6 @@ export function ReminderListScreen() {
 }
 
 const styles = StyleSheet.create({
-  sectionHeading: {
-    marginTop: 14,
-    marginBottom: 10,
-    fontSize: 14,
-    lineHeight: 22,
-    fontWeight: '700',
-    color: palette.inkSecondary,
-  },
   ambientOne: {
     top: 96,
     right: -28,
@@ -579,31 +427,8 @@ const styles = StyleSheet.create({
     opacity: 0.78,
     transform: [{ translateY: 1 }, { scale: 0.94 }],
   },
-  listContent: {
-    paddingBottom: 34,
-  },
   selectionActions: {
     marginTop: 10,
     marginBottom: 8,
-  },
-  listItemSelected: {
-    borderColor: palette.lavenderDeep,
-    backgroundColor: palette.lavender,
-  },
-  selectionIndicator: {
-    borderColor: palette.controlLine,
-    backgroundColor: palette.white,
-  },
-  selectionIndicatorSelected: {
-    borderColor: palette.lavenderDeep,
-    backgroundColor: palette.lavenderDeep,
-  },
-  listItemPressed: {
-    opacity: 0.82,
-    transform: [{ scale: 0.99 }],
-  },
-  indexBubbleFallback: {
-    backgroundColor: 'rgba(237,230,255,0.74)',
-    borderColor: 'rgba(255,255,255,0.82)',
   },
 });
