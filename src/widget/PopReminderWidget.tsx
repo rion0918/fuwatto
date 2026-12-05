@@ -283,8 +283,8 @@ function AddReminderButton({
     >
       <FlexWidget
         style={{
-          width: layout.width,
-          height: layout.height,
+          width: 'match_parent',
+          height: 'match_parent',
           flexDirection: 'row',
           alignItems: 'center',
           justifyContent: 'center',
@@ -308,17 +308,19 @@ function AddReminderButton({
           />
         ) : null}
       </FlexWidget>
-      <FlexWidget
-        style={{
-          width: layout.width - 4,
-          height: layout.height - 4,
-          marginTop: 2,
-          marginLeft: 2,
-          borderRadius: radius - 2,
-          borderWidth: 1,
-          borderColor: theme.addButtonBorder as ColorProp,
-        }}
-      />
+      {showLabel ? (
+        <FlexWidget
+          style={{
+            width: layout.width - 4,
+            height: layout.height - 4,
+            marginTop: 2,
+            marginLeft: 2,
+            borderRadius: radius - 2,
+            borderWidth: 1,
+            borderColor: theme.addButtonBorder as ColorProp,
+          }}
+        />
+      ) : null}
     </OverlapWidget>
   );
 }
