@@ -12,6 +12,8 @@ import {
   validateReminderScheduleInput,
 } from '../domain/reminderSchedule';
 import type {
+  NotificationSlot,
+  PendingNotificationCancellation,
   ReminderApplicationDependencies,
   ReminderNotificationIds,
   ReminderNotificationScheduleResult,
@@ -84,7 +86,6 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
   // startup, resume, permission recovery, and edit flows never double-schedule OS notifications.
   let notificationSyncQueue: Promise<unknown> = Promise.resolve();
 
-  type NotificationSlot = 'previous' | 'target';
   type UnpersistedNotificationRecord = {
     notificationId: string;
     title: string;
@@ -138,6 +139,94 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
 
   function clearInvalidatedDbNotificationIds(reminderId: string): void {
     invalidatedDbNotificationIdsByReminderId.delete(reminderId);
+  }
+
+  async function replaceNotificationTime(
+    reminder: Reminder,
+    slot: NotificationSlot,
+    notifyAt: string,
+    confirmedMissing = false,
+  ): Promise<Reminder | null> {
+    const oldId =
+      slot === 'previous' ? reminder.previousNotificationId : reminder.targetNotificationId;
+    if (oldId !== null) {
+      await reminders.recordPendingNotificationCancellation({
+        reminderId: reminder.id,
+        slot,
+        notificationId: oldId,
+      });
+    }
+    if (oldId !== invalidatedDbNotificationIdsByReminderId.get(reminder.id)?.[slot]) {
+      if (!confirmedMissing) await notifications.cancelOne(oldId);
+      if (oldId !== null) trackInvalidatedDbNotificationId(reminder.id, slot, oldId);
+    }
+
+    const updated =
+      slot === 'previous'
+        ? await reminders.updatePreviousSchedule(
+            reminder.id,
+            {
+              previousNotifyAt: notifyAt,
+              previousNotificationId: null,
+            },
+            oldId ?? undefined,
+          )
+        : await reminders.updateTargetSchedule(
+            reminder.id,
+            {
+              targetAt: reminder.targetAt,
+              targetNotifyAt: notifyAt,
+              targetNotificationId: null,
+            },
+            oldId ?? undefined,
+          );
+    if (updated) clearInvalidatedDbNotificationId(reminder.id, slot);
+    return updated;
+  }
+
+  async function finishPendingNotificationCancellation(
+    cancellation: PendingNotificationCancellation,
+    scheduledNotificationIds: Set<string> | null,
+  ) {
+    if (scheduledNotificationIds?.has(cancellation.notificationId) !== false) {
+      await notifications.cancelOne(cancellation.notificationId);
+    }
+    await reminders.completePendingNotificationCancellation(cancellation);
+  }
+
+  async function reconcileSharedNotificationTime(
+    reminder: Reminder,
+    slot: NotificationSlot,
+    expectedNotifyAt: string,
+    pendingCancellations: PendingNotificationCancellation[],
+    scheduledNotificationIds: Set<string> | null,
+  ): Promise<Reminder | null> {
+    const notifyAt = slot === 'previous' ? reminder.previousNotifyAt : reminder.targetNotifyAt;
+    const currentId =
+      slot === 'previous' ? reminder.previousNotificationId : reminder.targetNotificationId;
+    try {
+      let currentCancellationPending = false;
+      for (const cancellation of pendingCancellations) {
+        if (cancellation.slot !== slot) continue;
+        if (cancellation.notificationId === currentId) {
+          currentCancellationPending = true;
+        } else {
+          await finishPendingNotificationCancellation(cancellation, scheduledNotificationIds);
+        }
+      }
+      if (notifyAt === expectedNotifyAt && !currentCancellationPending) return reminder;
+      return await replaceNotificationTime(
+        reminder,
+        slot,
+        expectedNotifyAt,
+        currentCancellationPending &&
+          currentId !== null &&
+          scheduledNotificationIds?.has(currentId) === false,
+      );
+    } catch (error) {
+      console.warn(`Failed to reconcile shared ${slot} notification time`, error);
+      return null;
+    }
   }
 
   function trackUnpersistedNotification(
@@ -664,10 +753,18 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
         const referenceNow = now ?? new Date();
         const activeReminders = await reminders.listActive(referenceNow);
         const currentSettings = await settings.get();
+        const pendingCancellations = await reminders.listPendingNotificationCancellations();
+        const pendingByReminderId = new Map<string, PendingNotificationCancellation[]>();
+        for (const cancellation of pendingCancellations) {
+          const pending = pendingByReminderId.get(cancellation.reminderId) ?? [];
+          pending.push(cancellation);
+          pendingByReminderId.set(cancellation.reminderId, pending);
+        }
         let scheduledNotificationIds: Set<string> | null = null;
         if (
           notifications.getScheduledNotificationIds &&
           (unpersistedNotificationsByReminderId.size > 0 ||
+            pendingCancellations.length > 0 ||
             activeReminders.some(
               (activeReminder) =>
                 (activeReminder.targetNotificationId !== null &&
@@ -687,139 +784,137 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
 
         for (const activeReminder of activeReminders) {
           let reminder = activeReminder;
+          const reminderCancellations = pendingByReminderId.get(reminder.id) ?? [];
+          pendingByReminderId.delete(reminder.id);
           try {
             const expectedPreviousNotifyAt = buildPreviousNotifyAt(
               reminder.targetAt,
               currentSettings.previousNotifyTime,
             ).toISOString();
 
-            if (reminder.previousNotifyAt !== expectedPreviousNotifyAt) {
-              const oldPreviousNotificationId = reminder.previousNotificationId;
-              const reconciled = await reminders.updatePreviousSchedule(reminder.id, {
-                previousNotifyAt: expectedPreviousNotifyAt,
-                previousNotificationId: null,
-              });
-              if (!reconciled) {
-                remaining += 1;
-                continue;
-              }
-              reminder = reconciled;
-              await notifications.cancelOne(oldPreviousNotificationId);
-            }
-
-            if (reminder.allDay === true) {
-              const expectedTargetNotifyAt = buildAllDayTargetNotifyAt(
-                reminder.targetAt,
-                currentSettings.allDayNotifyTime ?? '09:00',
-              ).toISOString();
-
-              if (reminder.targetNotifyAt !== expectedTargetNotifyAt) {
-                const oldTargetNotificationId = reminder.targetNotificationId;
-                const reconciled = await reminders.updateTargetSchedule(reminder.id, {
-                  targetAt: reminder.targetAt,
-                  targetNotifyAt: expectedTargetNotifyAt,
-                  targetNotificationId: null,
-                });
-                if (!reconciled) {
-                  remaining += 1;
-                  continue;
-                }
-                reminder = reconciled;
-                await notifications.cancelOne(oldTargetNotificationId);
-              }
-            }
-
-            const targetReconcile = await reconcileUnpersistedSlot(
+            const previousWithExpectedTime = await reconcileSharedNotificationTime(
               reminder,
-              'target',
-              referenceNow,
+              'previous',
+              expectedPreviousNotifyAt,
+              reminderCancellations,
               scheduledNotificationIds,
             );
-            reminder = targetReconcile.reminder;
-            scheduled += targetReconcile.scheduledDelta;
-            remaining += targetReconcile.remainingDelta;
+            if (previousWithExpectedTime) reminder = previousWithExpectedTime;
+            else remaining += 1;
 
-            const invalidatedTargetId = invalidatedDbNotificationIdsByReminderId.get(
-              reminder.id,
-            )?.target;
-            if (
-              invalidatedTargetId !== undefined &&
-              reminder.targetNotificationId !== invalidatedTargetId
-            ) {
-              clearInvalidatedDbNotificationId(reminder.id, 'target');
-            }
-            const targetIsFuture =
-              new Date(reminder.targetNotifyAt).getTime() > referenceNow.getTime();
-            const targetInvalidatedInDb =
-              reminder.targetNotificationId !== null &&
-              reminder.targetNotificationId === invalidatedTargetId;
-            const targetMissingFromOs =
-              reminder.targetNotificationId !== null &&
-              ((scheduledNotificationIds !== null &&
-                !scheduledNotificationIds.has(reminder.targetNotificationId)) ||
-                targetInvalidatedInDb);
+            const expectedTargetNotifyAt =
+              reminder.allDay === true
+                ? buildAllDayTargetNotifyAt(
+                    reminder.targetAt,
+                    currentSettings.allDayNotifyTime ?? '09:00',
+                  ).toISOString()
+                : reminder.targetNotifyAt;
+            const targetWithExpectedTime = await reconcileSharedNotificationTime(
+              reminder,
+              'target',
+              expectedTargetNotifyAt,
+              reminderCancellations,
+              scheduledNotificationIds,
+            );
+            if (targetWithExpectedTime) {
+              reminder = targetWithExpectedTime;
 
-            if (
-              !targetReconcile.handled &&
-              targetIsFuture &&
-              (reminder.targetNotificationId === null || targetMissingFromOs)
-            ) {
-              try {
-                const targetResult = await notifications.scheduleTarget(reminder, {
-                  permissionMode: 'check-only',
-                });
-                if (targetResult.status === 'scheduled') {
-                  let updated: Reminder | null;
-                  try {
-                    updated = await reminders.updateTargetSchedule(reminder.id, {
-                      targetAt: reminder.targetAt,
-                      targetNotifyAt: reminder.targetNotifyAt,
-                      targetNotificationId: targetResult.notificationId,
-                    });
-                  } catch (persistError) {
+              const targetReconcile = await reconcileUnpersistedSlot(
+                reminder,
+                'target',
+                referenceNow,
+                scheduledNotificationIds,
+              );
+              reminder = targetReconcile.reminder;
+              scheduled += targetReconcile.scheduledDelta;
+              remaining += targetReconcile.remainingDelta;
+
+              const invalidatedTargetId = invalidatedDbNotificationIdsByReminderId.get(
+                reminder.id,
+              )?.target;
+              if (
+                invalidatedTargetId !== undefined &&
+                reminder.targetNotificationId !== invalidatedTargetId
+              ) {
+                clearInvalidatedDbNotificationId(reminder.id, 'target');
+              }
+              const targetIsFuture =
+                new Date(reminder.targetNotifyAt).getTime() > referenceNow.getTime();
+              const targetInvalidatedInDb =
+                reminder.targetNotificationId !== null &&
+                reminder.targetNotificationId === invalidatedTargetId;
+              const targetMissingFromOs =
+                reminder.targetNotificationId !== null &&
+                ((scheduledNotificationIds !== null &&
+                  !scheduledNotificationIds.has(reminder.targetNotificationId)) ||
+                  targetInvalidatedInDb);
+
+              if (
+                !targetReconcile.handled &&
+                targetIsFuture &&
+                (reminder.targetNotificationId === null || targetMissingFromOs)
+              ) {
+                try {
+                  const targetResult = await notifications.scheduleTarget(reminder, {
+                    permissionMode: 'check-only',
+                  });
+                  if (targetResult.status === 'scheduled') {
+                    let updated: Reminder | null;
                     try {
-                      await notifications.cancelOne(targetResult.notificationId);
-                    } catch (cancelError) {
-                      console.warn(
-                        'Failed to cancel newly scheduled target notification after DB error',
-                        cancelError,
-                      );
-                    }
-                    throw persistError;
-                  }
-                  if (updated) {
-                    reminder = updated;
-                    clearInvalidatedDbNotificationId(reminder.id, 'target');
-                    scheduled += 1;
-                  } else {
-                    await notifications.cancelOne(targetResult.notificationId);
-                    remaining += 1;
-                  }
-                } else {
-                  if (targetMissingFromOs) {
-                    try {
-                      const cleared = await reminders.updateTargetSchedule(reminder.id, {
+                      updated = await reminders.updateTargetSchedule(reminder.id, {
                         targetAt: reminder.targetAt,
                         targetNotifyAt: reminder.targetNotifyAt,
-                        targetNotificationId: null,
+                        targetNotificationId: targetResult.notificationId,
                       });
-                      if (cleared) {
-                        reminder = cleared;
-                        clearInvalidatedDbNotificationId(reminder.id, 'target');
+                    } catch (persistError) {
+                      try {
+                        await notifications.cancelOne(targetResult.notificationId);
+                      } catch (cancelError) {
+                        console.warn(
+                          'Failed to cancel newly scheduled target notification after DB error',
+                          cancelError,
+                        );
                       }
-                    } catch (clearError) {
-                      console.warn('Failed to clear missing target notification id', clearError);
+                      throw persistError;
+                    }
+                    if (updated) {
+                      reminder = updated;
+                      clearInvalidatedDbNotificationId(reminder.id, 'target');
+                      scheduled += 1;
+                    } else {
+                      await notifications.cancelOne(targetResult.notificationId);
+                      remaining += 1;
+                    }
+                  } else {
+                    if (targetMissingFromOs) {
+                      try {
+                        const cleared = await reminders.updateTargetSchedule(reminder.id, {
+                          targetAt: reminder.targetAt,
+                          targetNotifyAt: reminder.targetNotifyAt,
+                          targetNotificationId: null,
+                        });
+                        if (cleared) {
+                          reminder = cleared;
+                          clearInvalidatedDbNotificationId(reminder.id, 'target');
+                        }
+                      } catch (clearError) {
+                        console.warn('Failed to clear missing target notification id', clearError);
+                      }
+                    }
+                    if (targetResult.status === 'not-scheduled') {
+                      remaining += 1;
                     }
                   }
-                  if (targetResult.status === 'not-scheduled') {
-                    remaining += 1;
-                  }
+                } catch (targetError) {
+                  console.warn('Failed to retry target reminder notification', targetError);
+                  remaining += 1;
                 }
-              } catch (targetError) {
-                console.warn('Failed to retry target reminder notification', targetError);
-                remaining += 1;
               }
+            } else {
+              remaining += 1;
             }
+
+            if (!previousWithExpectedTime) continue;
 
             const previousReconcile = await reconcileUnpersistedSlot(
               reminder,
@@ -908,6 +1003,17 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
           } catch (error) {
             console.warn('Failed to retry reminder notifications', error);
             remaining += 1;
+          }
+        }
+
+        for (const cancellations of pendingByReminderId.values()) {
+          for (const cancellation of cancellations) {
+            try {
+              await finishPendingNotificationCancellation(cancellation, scheduledNotificationIds);
+            } catch (error) {
+              console.warn('Failed to recover a pending notification cancellation', error);
+              remaining += 1;
+            }
           }
         }
 
@@ -1498,17 +1604,17 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
           }
 
           try {
-            const updatedReminder = await reminders.updatePreviousSchedule(reminder.id, {
-              previousNotifyAt: nextPreviousNotifyAt,
-              previousNotificationId: null,
-            });
+            const updatedReminder = await replaceNotificationTime(
+              reminder,
+              'previous',
+              nextPreviousNotifyAt,
+            );
             if (!updatedReminder) {
               failedReminderCount += 1;
               continue;
             }
 
             changedReminderCount += 1;
-            await notifications.cancelOne(reminder.previousNotificationId);
 
             const oldWasUpcoming = new Date(reminder.previousNotifyAt).getTime() > now.getTime();
             const nextIsUpcoming = new Date(nextPreviousNotifyAt).getTime() > now.getTime();
@@ -1527,12 +1633,18 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
               continue;
             }
 
-            const reminderWithNotification = await reminders.updatePreviousSchedule(reminder.id, {
-              previousNotifyAt: nextPreviousNotifyAt,
-              previousNotificationId: notification.notificationId,
-            });
+            let reminderWithNotification: Reminder | null = null;
+            try {
+              reminderWithNotification = await reminders.updatePreviousSchedule(reminder.id, {
+                previousNotifyAt: nextPreviousNotifyAt,
+                previousNotificationId: notification.notificationId,
+              });
+            } finally {
+              if (!reminderWithNotification) {
+                await notifications.cancelOne(notification.notificationId);
+              }
+            }
             if (!reminderWithNotification) {
-              await notifications.cancelOne(notification.notificationId);
               failedReminderCount += 1;
             }
           } catch (error) {
@@ -1578,17 +1690,12 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
           ).toISOString();
           if (nextTargetNotifyAt === reminder.targetNotifyAt) continue;
           try {
-            const updated = await reminders.updateTargetSchedule(reminder.id, {
-              targetAt: reminder.targetAt,
-              targetNotifyAt: nextTargetNotifyAt,
-              targetNotificationId: null,
-            });
+            const updated = await replaceNotificationTime(reminder, 'target', nextTargetNotifyAt);
             if (!updated) {
               failedReminderCount += 1;
               continue;
             }
             changedReminderCount += 1;
-            await notifications.cancelOne(reminder.targetNotificationId);
             const oldWasUpcoming = new Date(reminder.targetNotifyAt).getTime() > now.getTime();
             const nextIsUpcoming = new Date(nextTargetNotifyAt).getTime() > now.getTime();
             if (!nextIsUpcoming) {
@@ -1604,13 +1711,19 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
               failedReminderCount += 1;
               continue;
             }
-            const saved = await reminders.updateTargetSchedule(reminder.id, {
-              targetAt: reminder.targetAt,
-              targetNotifyAt: nextTargetNotifyAt,
-              targetNotificationId: result.notificationId,
-            });
+            let saved: Reminder | null = null;
+            try {
+              saved = await reminders.updateTargetSchedule(reminder.id, {
+                targetAt: reminder.targetAt,
+                targetNotifyAt: nextTargetNotifyAt,
+                targetNotificationId: result.notificationId,
+              });
+            } finally {
+              if (!saved) {
+                await notifications.cancelOne(result.notificationId);
+              }
+            }
             if (!saved) {
-              await notifications.cancelOne(result.notificationId);
               failedReminderCount += 1;
             }
           } catch {

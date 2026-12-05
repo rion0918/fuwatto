@@ -116,6 +116,14 @@ async function initializeDatabaseConnection(database: MigrationDatabase) {
       );
     `);
     await database.execAsync(`
+      CREATE TABLE IF NOT EXISTS reminder_notification_cancellations (
+        reminder_id TEXT NOT NULL,
+        slot TEXT NOT NULL CONSTRAINT reminder_notification_cancellation_slot CHECK (slot IN ('previous', 'target')),
+        notification_id TEXT NOT NULL,
+        PRIMARY KEY (reminder_id, slot, notification_id)
+      );
+    `);
+    await database.execAsync(`
       CREATE TABLE IF NOT EXISTS store_review_state (
         id TEXT PRIMARY KEY NOT NULL,
         first_seen_at TEXT,

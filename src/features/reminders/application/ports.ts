@@ -68,6 +68,14 @@ export type ReminderPreviousScheduleUpdate = Pick<
   'previousNotifyAt' | 'previousNotificationId'
 >;
 
+export type NotificationSlot = 'previous' | 'target';
+
+export type PendingNotificationCancellation = {
+  reminderId: string;
+  slot: NotificationSlot;
+  notificationId: string;
+};
+
 export type ReminderRepository = {
   listActive(now?: Date): Promise<Reminder[]>;
   listVisible(includeExpired: boolean, now?: Date): Promise<Reminder[]>;
@@ -78,11 +86,24 @@ export type ReminderRepository = {
   updateNotificationIds(id: string, ids: ReminderNotificationIds): Promise<Reminder | null>;
   updateTitle(id: string, title: string): Promise<Reminder | null>;
   updateSchedule(id: string, update: ReminderScheduleUpdate): Promise<Reminder | null>;
-  updateTargetSchedule(id: string, update: ReminderTargetScheduleUpdate): Promise<Reminder | null>;
+  // A cancelled ID guards the slot update and retires its recovery record atomically.
+  updateTargetSchedule(
+    id: string,
+    update: ReminderTargetScheduleUpdate,
+    cancelledNotificationId?: string,
+  ): Promise<Reminder | null>;
   updatePreviousSchedule(
     id: string,
     update: ReminderPreviousScheduleUpdate,
+    cancelledNotificationId?: string,
   ): Promise<Reminder | null>;
+  listPendingNotificationCancellations(): Promise<PendingNotificationCancellation[]>;
+  recordPendingNotificationCancellation(
+    cancellation: PendingNotificationCancellation,
+  ): Promise<void>;
+  completePendingNotificationCancellation(
+    cancellation: PendingNotificationCancellation,
+  ): Promise<void>;
   markExpired(id: string, now: Date): Promise<void>;
   deleteExpiredWithNotice(ids: string[], now: Date): Promise<number>;
   listDepartureNotices(): Promise<ReminderDepartureNotice[]>;
