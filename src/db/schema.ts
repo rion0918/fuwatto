@@ -1,4 +1,5 @@
-import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { sql } from 'drizzle-orm';
+import { check, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 export const reminders = sqliteTable('reminders', {
   id: text('id').primaryKey(),
@@ -23,6 +24,19 @@ export const reminderDepartures = sqliteTable('reminder_departures', {
   allDay: integer('all_day', { mode: 'boolean' }).notNull().default(false),
   targetAt: text('target_at').notNull(),
 });
+
+export const reminderNotificationCancellations = sqliteTable(
+  'reminder_notification_cancellations',
+  {
+    reminderId: text('reminder_id').notNull(),
+    slot: text('slot', { enum: ['previous', 'target'] }).notNull(),
+    notificationId: text('notification_id').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.reminderId, table.slot, table.notificationId] }),
+    check('reminder_notification_cancellation_slot', sql`${table.slot} IN ('previous', 'target')`),
+  ],
+);
 
 export const appSettings = sqliteTable('app_settings', {
   id: text('id').primaryKey(),

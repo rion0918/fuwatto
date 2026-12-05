@@ -669,6 +669,8 @@ setAndroidVoiceInputEngineForTesting(null);
 5. [ ] Console で `notificationQa.rejectCancellationFor = null` にし、アプリをバックグラウンドへ移してから復帰する。OS の予約一覧で、対象の旧 ID が消え、変更後の時刻の予約が1件だけあることを確認する。再度復帰しても同じ新 ID の1件だけで、もう一方の予約は元の ID と時刻を保つ。
 6. 検証用の差分を取り除く。
 
+再起動からの復旧も同じ前日通知と終日の当日通知で確認する。取消を成功させ、リマインダーの時刻と通知 ID を更新する SQLite 書き込みだけをローカルで失敗させる。書き込みが失敗する状態のまま共通時刻を元に戻し、アプリを完全に終了する。書き込みの失敗を解除し、`getScheduledNotificationIds` に例外を注入して起動する。DevTools の `notificationQa.pending()` で元の時刻に新 ID の予約が1件だけ復旧したことを確かめ、検証用の差分を取り除く。
+
 ---
 
 ### 15.1 匿名の利用状況（PostHog）

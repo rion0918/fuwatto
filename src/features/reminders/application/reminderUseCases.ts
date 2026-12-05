@@ -12,6 +12,8 @@ import {
   validateReminderScheduleInput,
 } from '../domain/reminderSchedule';
 import type {
+  NotificationSlot,
+  PendingNotificationCancellation,
   ReminderApplicationDependencies,
   ReminderNotificationIds,
   ReminderNotificationScheduleResult,
@@ -84,7 +86,6 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
   // startup, resume, permission recovery, and edit flows never double-schedule OS notifications.
   let notificationSyncQueue: Promise<unknown> = Promise.resolve();
 
-  type NotificationSlot = 'previous' | 'target';
   type UnpersistedNotificationRecord = {
     notificationId: string;
     title: string;
@@ -144,38 +145,84 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
     reminder: Reminder,
     slot: NotificationSlot,
     notifyAt: string,
+    confirmedMissing = false,
   ): Promise<Reminder | null> {
     const oldId =
       slot === 'previous' ? reminder.previousNotificationId : reminder.targetNotificationId;
+    if (oldId !== null) {
+      await reminders.recordPendingNotificationCancellation({
+        reminderId: reminder.id,
+        slot,
+        notificationId: oldId,
+      });
+    }
     if (oldId !== invalidatedDbNotificationIdsByReminderId.get(reminder.id)?.[slot]) {
-      await notifications.cancelOne(oldId);
+      if (!confirmedMissing) await notifications.cancelOne(oldId);
       if (oldId !== null) trackInvalidatedDbNotificationId(reminder.id, slot, oldId);
     }
 
     const updated =
       slot === 'previous'
-        ? await reminders.updatePreviousSchedule(reminder.id, {
-            previousNotifyAt: notifyAt,
-            previousNotificationId: null,
-          })
-        : await reminders.updateTargetSchedule(reminder.id, {
-            targetAt: reminder.targetAt,
-            targetNotifyAt: notifyAt,
-            targetNotificationId: null,
-          });
+        ? await reminders.updatePreviousSchedule(
+            reminder.id,
+            {
+              previousNotifyAt: notifyAt,
+              previousNotificationId: null,
+            },
+            oldId ?? undefined,
+          )
+        : await reminders.updateTargetSchedule(
+            reminder.id,
+            {
+              targetAt: reminder.targetAt,
+              targetNotifyAt: notifyAt,
+              targetNotificationId: null,
+            },
+            oldId ?? undefined,
+          );
     if (updated) clearInvalidatedDbNotificationId(reminder.id, slot);
     return updated;
+  }
+
+  async function finishPendingNotificationCancellation(
+    cancellation: PendingNotificationCancellation,
+    scheduledNotificationIds: Set<string> | null,
+  ) {
+    if (scheduledNotificationIds?.has(cancellation.notificationId) !== false) {
+      await notifications.cancelOne(cancellation.notificationId);
+    }
+    await reminders.completePendingNotificationCancellation(cancellation);
   }
 
   async function reconcileSharedNotificationTime(
     reminder: Reminder,
     slot: NotificationSlot,
     expectedNotifyAt: string,
+    pendingCancellations: PendingNotificationCancellation[],
+    scheduledNotificationIds: Set<string> | null,
   ): Promise<Reminder | null> {
     const notifyAt = slot === 'previous' ? reminder.previousNotifyAt : reminder.targetNotifyAt;
-    if (notifyAt === expectedNotifyAt) return reminder;
+    const currentId =
+      slot === 'previous' ? reminder.previousNotificationId : reminder.targetNotificationId;
     try {
-      return await replaceNotificationTime(reminder, slot, expectedNotifyAt);
+      let currentCancellationPending = false;
+      for (const cancellation of pendingCancellations) {
+        if (cancellation.slot !== slot) continue;
+        if (cancellation.notificationId === currentId) {
+          currentCancellationPending = true;
+        } else {
+          await finishPendingNotificationCancellation(cancellation, scheduledNotificationIds);
+        }
+      }
+      if (notifyAt === expectedNotifyAt && !currentCancellationPending) return reminder;
+      return await replaceNotificationTime(
+        reminder,
+        slot,
+        expectedNotifyAt,
+        currentCancellationPending &&
+          currentId !== null &&
+          scheduledNotificationIds?.has(currentId) === false,
+      );
     } catch (error) {
       console.warn(`Failed to reconcile shared ${slot} notification time`, error);
       return null;
@@ -706,10 +753,18 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
         const referenceNow = now ?? new Date();
         const activeReminders = await reminders.listActive(referenceNow);
         const currentSettings = await settings.get();
+        const pendingCancellations = await reminders.listPendingNotificationCancellations();
+        const pendingByReminderId = new Map<string, PendingNotificationCancellation[]>();
+        for (const cancellation of pendingCancellations) {
+          const pending = pendingByReminderId.get(cancellation.reminderId) ?? [];
+          pending.push(cancellation);
+          pendingByReminderId.set(cancellation.reminderId, pending);
+        }
         let scheduledNotificationIds: Set<string> | null = null;
         if (
           notifications.getScheduledNotificationIds &&
           (unpersistedNotificationsByReminderId.size > 0 ||
+            pendingCancellations.length > 0 ||
             activeReminders.some(
               (activeReminder) =>
                 (activeReminder.targetNotificationId !== null &&
@@ -729,6 +784,8 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
 
         for (const activeReminder of activeReminders) {
           let reminder = activeReminder;
+          const reminderCancellations = pendingByReminderId.get(reminder.id) ?? [];
+          pendingByReminderId.delete(reminder.id);
           try {
             const expectedPreviousNotifyAt = buildPreviousNotifyAt(
               reminder.targetAt,
@@ -739,21 +796,26 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
               reminder,
               'previous',
               expectedPreviousNotifyAt,
+              reminderCancellations,
+              scheduledNotificationIds,
             );
             if (previousWithExpectedTime) reminder = previousWithExpectedTime;
             else remaining += 1;
 
-            const targetWithExpectedTime =
+            const expectedTargetNotifyAt =
               reminder.allDay === true
-                ? await reconcileSharedNotificationTime(
-                    reminder,
-                    'target',
-                    buildAllDayTargetNotifyAt(
-                      reminder.targetAt,
-                      currentSettings.allDayNotifyTime ?? '09:00',
-                    ).toISOString(),
-                  )
-                : reminder;
+                ? buildAllDayTargetNotifyAt(
+                    reminder.targetAt,
+                    currentSettings.allDayNotifyTime ?? '09:00',
+                  ).toISOString()
+                : reminder.targetNotifyAt;
+            const targetWithExpectedTime = await reconcileSharedNotificationTime(
+              reminder,
+              'target',
+              expectedTargetNotifyAt,
+              reminderCancellations,
+              scheduledNotificationIds,
+            );
             if (targetWithExpectedTime) {
               reminder = targetWithExpectedTime;
 
@@ -941,6 +1003,17 @@ export function createReminderUseCases(dependencies: ReminderApplicationDependen
           } catch (error) {
             console.warn('Failed to retry reminder notifications', error);
             remaining += 1;
+          }
+        }
+
+        for (const cancellations of pendingByReminderId.values()) {
+          for (const cancellation of cancellations) {
+            try {
+              await finishPendingNotificationCancellation(cancellation, scheduledNotificationIds);
+            } catch (error) {
+              console.warn('Failed to recover a pending notification cancellation', error);
+              remaining += 1;
+            }
           }
         }
 

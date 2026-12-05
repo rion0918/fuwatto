@@ -2,6 +2,8 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createReminderUseCases } from '../application/reminderUseCases';
+import type { ReminderApplicationDependencies } from '../application/ports';
 
 const mockDirectory = mkdtempSync(join(tmpdir(), 'reminder-departures-'));
 const mockDatabasePath = join(mockDirectory, 'reminders.db');
@@ -40,6 +42,9 @@ const { initializeDatabase } =
 const { sqliteReminderRepository: repository } =
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   require('./sqliteReminderRepository') as typeof import('./sqliteReminderRepository');
+const { sqliteSettingsRepository } =
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  require('../../settings/infrastructure/sqliteSettingsRepository') as typeof import('../../settings/infrastructure/sqliteSettingsRepository');
 
 const now = new Date('2030-05-12T10:00:00.000Z');
 function insert(id: string, status = 'active', targetAt = '2030-05-12T09:00:00.000Z') {
@@ -187,3 +192,202 @@ test.each(['previous', 'target'] as const)(
     );
   },
 );
+
+test('startup adds the notification cancellation table to a v8 database and preserves existing reminders', async () => {
+  insert('existing-notification');
+  const original = await repository.getById('existing-notification');
+  mockDatabase.exec(
+    'DROP TABLE IF EXISTS reminder_notification_cancellations; PRAGMA user_version = 8;',
+  );
+
+  await initializeDatabase({ ...mockConnection });
+
+  expect(await repository.getById('existing-notification')).toEqual(original);
+  expect(mockDatabase.prepare('SELECT * FROM reminder_notification_cancellations').all()).toEqual(
+    [],
+  );
+});
+
+test.each([
+  ['previous', 'database update'],
+  ['target', 'database update'],
+  ['previous', 'OS cancellation'],
+  ['target', 'OS cancellation'],
+] as const)(
+  'recovers %s notification after failed %s and a restart without OS inspection',
+  async (slot, failure) => {
+    const id = 'restart-reminder';
+    const targetAt = new Date(2030, 0, 3, 0).toISOString();
+    const previousNotifyAt = new Date(2030, 0, 2, 20).toISOString();
+    const targetNotifyAt = new Date(2030, 0, 3, 9).toISOString();
+    const now = new Date(2030, 0, 1, 10);
+    insert(id, 'active', targetAt);
+    await repository.updateSchedule(id, {
+      allDay: true,
+      targetAt,
+      previousNotifyAt,
+      targetNotifyAt,
+      expiresAt: new Date(2030, 0, 3, 23, 59, 59, 999).toISOString(),
+      previousNotificationId: 'old-previous',
+      targetNotificationId: 'old-target',
+      status: 'active',
+    });
+    const original = await repository.getById(id);
+    const oldId = `old-${slot}`;
+    const otherId = slot === 'previous' ? 'old-target' : 'old-previous';
+    const pendingCancellation = { reminderId: id, slot, notificationId: oldId };
+    const osIds = new Set([oldId, otherId]);
+    let cancelFails = failure === 'OS cancellation';
+    let scheduleCount = 0;
+    const schedule = async () => {
+      const notificationId = `replacement-${++scheduleCount}`;
+      osIds.add(notificationId);
+      return { status: 'scheduled' as const, notificationId };
+    };
+    const scheduleBoth = async () => ({
+      status: 'not-scheduled' as const,
+      reason: 'scheduling-failed' as const,
+      ids: { previousNotificationId: null, targetNotificationId: null },
+    });
+    const dependencies: ReminderApplicationDependencies = {
+      reminders: repository,
+      notifications: {
+        scheduleTarget: schedule,
+        schedulePrevious: schedule,
+        schedule: scheduleBoth,
+        scheduleTest: scheduleBoth,
+        getLegacyScheduledNotificationIds: async () => new Set<string>(),
+        getScheduledNotificationIds: async () => {
+          throw new Error('OS inspection failed');
+        },
+        cancel: async () => {},
+        cancelOne: async (notificationId) => {
+          if (notificationId === oldId) {
+            expect(await repository.listPendingNotificationCancellations()).toContainEqual(
+              pendingCancellation,
+            );
+          }
+          if (cancelFails) throw new Error('OS cancellation failed');
+          if (notificationId) osIds.delete(notificationId);
+        },
+      },
+      settings: {
+        get: sqliteSettingsRepository.get,
+        updatePreviousNotifyTime: (previousNotifyTime) =>
+          sqliteSettingsRepository.update({ previousNotifyTime }),
+        updateAllDayNotifyTime: (allDayNotifyTime) =>
+          sqliteSettingsRepository.update({ allDayNotifyTime }),
+      },
+      widget: { sync: async () => {} },
+      proAccess: { getState: async () => 'free' },
+      notificationChannelMigration: { getVersion: async () => 2, setVersion: async () => {} },
+    };
+    await sqliteSettingsRepository.update({
+      previousNotifyTime: '20:00',
+      allDayNotifyTime: '09:00',
+    });
+    const useCases = createReminderUseCases(dependencies);
+    const column = slot === 'previous' ? 'previous_notification_id' : 'target_notification_id';
+    if (failure === 'database update') {
+      mockDatabase.exec(`CREATE TRIGGER reject_clear BEFORE UPDATE OF ${column} ON reminders
+      WHEN NEW.${column} IS NULL BEGIN SELECT RAISE(ABORT, 'DB update failed'); END;`);
+    }
+    const change =
+      slot === 'previous'
+        ? await useCases.updatePreviousNotifyTime('18:00', { now })
+        : await useCases.updateAllDayNotifyTime('10:00', { now });
+    expect(change.failedReminderCount).toBe(1);
+    expect(osIds.has(oldId)).toBe(failure === 'OS cancellation');
+    expect(await repository.getById(id)).toEqual(original);
+    expect(await repository.listPendingNotificationCancellations()).toEqual([pendingCancellation]);
+    mockDatabase.exec('DROP TRIGGER IF EXISTS reject_clear;');
+
+    mockDatabase.close();
+    mockDatabase = new DatabaseSync(mockDatabasePath);
+    let restartedRepository = repository;
+    let initializeAfterRestart = initializeDatabase;
+    jest.isolateModules(() => {
+      const { sqliteReminderRepository } =
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        require('./sqliteReminderRepository') as typeof import('./sqliteReminderRepository');
+      const { initializeDatabase: initialize } =
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        require('../../../db/client') as typeof import('../../../db/client');
+      restartedRepository = sqliteReminderRepository;
+      initializeAfterRestart = initialize;
+    });
+    await initializeAfterRestart();
+    expect(restartedRepository).not.toBe(repository);
+    expect(await restartedRepository.listPendingNotificationCancellations()).toEqual([
+      pendingCancellation,
+    ]);
+    const restarted = createReminderUseCases({ ...dependencies, reminders: restartedRepository });
+    const revert =
+      slot === 'previous'
+        ? await restarted.updatePreviousNotifyTime('20:00', { now })
+        : await restarted.updateAllDayNotifyTime('09:00', { now });
+    expect(revert.changedReminderCount).toBe(0);
+
+    if (cancelFails) {
+      await expect(restarted.retryPendingNotifications(now)).resolves.toEqual({
+        scheduled: 0,
+        remaining: 1,
+      });
+      expect(osIds).toEqual(new Set([oldId, otherId]));
+      expect(await restartedRepository.getById(id)).toEqual(original);
+      expect(await restartedRepository.listPendingNotificationCancellations()).toEqual([
+        pendingCancellation,
+      ]);
+      cancelFails = false;
+    }
+    await expect(restarted.retryPendingNotifications(now)).resolves.toEqual({
+      scheduled: 1,
+      remaining: 0,
+    });
+    const idField = slot === 'previous' ? 'previousNotificationId' : 'targetNotificationId';
+    expect(await restartedRepository.getById(id)).toMatchObject({
+      [idField]: 'replacement-1',
+      previousNotifyAt,
+      targetNotifyAt,
+    });
+    await expect(restarted.retryPendingNotifications(now)).resolves.toEqual({
+      scheduled: 0,
+      remaining: 0,
+    });
+    expect(osIds).toEqual(new Set([otherId, 'replacement-1']));
+    expect(scheduleCount).toBe(1);
+    expect(await restartedRepository.listPendingNotificationCancellations()).toEqual([]);
+  },
+);
+
+test('completion of an older cancellation preserves the replacement notification ID', async () => {
+  const id = 'superseded-cancellation';
+  insert(id);
+  await repository.updateNotificationIds(id, {
+    previousNotificationId: 'old',
+    targetNotificationId: null,
+  });
+  const cancellation = { reminderId: id, slot: 'previous' as const, notificationId: 'old' };
+  await repository.recordPendingNotificationCancellation(cancellation);
+  await repository.updateNotificationIds(id, {
+    previousNotificationId: 'new',
+    targetNotificationId: null,
+  });
+  const updated = await repository.getById(id);
+
+  await expect(
+    repository.updatePreviousSchedule(
+      id,
+      {
+        previousNotifyAt: now.toISOString(),
+        previousNotificationId: null,
+      },
+      'old',
+    ),
+  ).resolves.toBeNull();
+  expect(await repository.listPendingNotificationCancellations()).toEqual([cancellation]);
+
+  await repository.completePendingNotificationCancellation(cancellation);
+  expect(await repository.getById(id)).toEqual(updated);
+  expect(await repository.listPendingNotificationCancellations()).toEqual([]);
+});

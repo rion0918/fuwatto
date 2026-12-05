@@ -6,9 +6,11 @@ import {
   type ReminderRow,
   reminders,
   reminderDepartures,
+  reminderNotificationCancellations,
 } from '../../../db/schema';
 import { createId } from '../../../shared/utils/id';
 import type {
+  PendingNotificationCancellation,
   ReminderPreviousScheduleUpdate,
   ReminderRepository,
   ReminderTargetScheduleUpdate,
@@ -37,18 +39,51 @@ async function getById(id: string) {
   return rows[0] ? toDomain(rows[0]) : null;
 }
 
+function pendingNotificationCancellationCondition({
+  reminderId,
+  slot,
+  notificationId,
+}: PendingNotificationCancellation) {
+  return and(
+    eq(reminderNotificationCancellations.reminderId, reminderId),
+    eq(reminderNotificationCancellations.slot, slot),
+    eq(reminderNotificationCancellations.notificationId, notificationId),
+  );
+}
+
 async function updateNotificationSchedule(
   id: string,
   update: ReminderPreviousScheduleUpdate | ReminderTargetScheduleUpdate,
+  cancelledNotificationId?: string,
 ) {
   // A failed readback must roll back the write before callers cancel the new notification.
   return db.transaction((transaction) => {
-    transaction
+    const slot = 'previousNotificationId' in update ? 'previous' : 'target';
+    const idColumn =
+      slot === 'previous' ? reminders.previousNotificationId : reminders.targetNotificationId;
+    const result = transaction
       .update(reminders)
       .set({ ...update, updatedAt: new Date().toISOString() })
-      .where(eq(reminders.id, id))
+      .where(
+        cancelledNotificationId === undefined
+          ? eq(reminders.id, id)
+          : and(eq(reminders.id, id), eq(idColumn, cancelledNotificationId)),
+      )
       .run();
+    if (result.changes === 0) return null;
     const rows = transaction.select().from(reminders).where(eq(reminders.id, id)).limit(1).all();
+    if (rows[0] && cancelledNotificationId !== undefined) {
+      transaction
+        .delete(reminderNotificationCancellations)
+        .where(
+          pendingNotificationCancellationCondition({
+            reminderId: id,
+            slot,
+            notificationId: cancelledNotificationId,
+          }),
+        )
+        .run();
+    }
     return rows[0] ? toDomain(rows[0]) : null;
   });
 }
@@ -155,6 +190,33 @@ export const sqliteReminderRepository: ReminderRepository = {
   updateTargetSchedule: updateNotificationSchedule,
 
   updatePreviousSchedule: updateNotificationSchedule,
+
+  async listPendingNotificationCancellations() {
+    return db.select().from(reminderNotificationCancellations);
+  },
+
+  async recordPendingNotificationCancellation(cancellation) {
+    await db.insert(reminderNotificationCancellations).values(cancellation).onConflictDoNothing();
+  },
+
+  async completePendingNotificationCancellation(cancellation) {
+    const { reminderId, slot, notificationId } = cancellation;
+    const idColumn =
+      slot === 'previous' ? reminders.previousNotificationId : reminders.targetNotificationId;
+    const clearId =
+      slot === 'previous' ? { previousNotificationId: null } : { targetNotificationId: null };
+    db.transaction((transaction) => {
+      transaction
+        .update(reminders)
+        .set({ ...clearId, updatedAt: new Date().toISOString() })
+        .where(and(eq(reminders.id, reminderId), eq(idColumn, notificationId)))
+        .run();
+      transaction
+        .delete(reminderNotificationCancellations)
+        .where(pendingNotificationCancellationCondition(cancellation))
+        .run();
+    });
+  },
 
   async markExpired(id, now) {
     await db

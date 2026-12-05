@@ -87,6 +87,9 @@ function makeDependencies(events: string[]): ReminderApplicationDependencies {
         current = current ? { ...current, ...update } : null;
         return current;
       },
+      listPendingNotificationCancellations: async () => [],
+      recordPendingNotificationCancellation: async () => {},
+      completePendingNotificationCancellation: async () => {},
       markExpired: async () => {
         events.push('mark-expired');
       },

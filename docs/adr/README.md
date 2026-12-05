@@ -14,6 +14,7 @@ ADR（Architecture Decision Record）は、1つの重要な判断について、
 | [0008: 過ぎた予定を常に保存しホームの入口を1行にする](0008-retain-past-reminders.md)                                                                    | Accepted | 2026-11-17 |
 | [0009: アプリ内ストアレビュー依頼の設計と表示条件](0009-in-app-store-review.md)                                                                         | Accepted | 2026-11-24 |
 | [0010: Android リリースビルドで R8（DEX 最適化・難読化・縮小）を有効化する](0010-android-r8-release-optimization.md)                                    | Accepted | 2026-11-24 |
+| [0011: 共通通知時刻の変更で旧通知の取消を SQLite に記録する](0011-durable-notification-cancellation.md)                                                 | Proposed | 2026-12-05 |
 
 Accepted の記録が現在の採用済み判断です。Proposed は提案段階であり、採用済みとして扱いません。記録の追加・状態変更時には、この一覧も更新します。
 
