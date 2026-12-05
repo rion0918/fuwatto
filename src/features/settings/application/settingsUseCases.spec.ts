@@ -6,6 +6,7 @@ import { createSettingsUseCases } from './settingsUseCases';
 
 const baseSettings: AppSettings = {
   id: 'default',
+  homeViewMode: 'bubble',
   previousNotifyTime: '20:00',
   defaultTargetTime: '08:00',
   noonTargetTime: '12:00',
@@ -69,6 +70,14 @@ test('theme update persists before syncing the widget once', async () => {
 
   assert.equal(settings.theme, 'mint');
   assert.deepEqual(events, ['persist:{"theme":"mint"}', 'widget:sync']);
+});
+
+test('home view mode only updates app settings', async () => {
+  const { dependencies, events } = createDependencies();
+  const settings = await createSettingsUseCases(dependencies).update({ homeViewMode: 'list' });
+
+  assert.equal(settings.homeViewMode, 'list');
+  assert.deepEqual(events, ['persist:{"homeViewMode":"list"}']);
 });
 
 test('auto-delete update persists before reconciling expired reminders', async () => {

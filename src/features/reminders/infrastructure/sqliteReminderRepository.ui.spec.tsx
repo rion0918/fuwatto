@@ -2,9 +2,20 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { act, fireEvent, render, renderHook, waitFor } from '@testing-library/react-native';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { PropsWithChildren } from 'react';
+import type { AppServices } from '../../../bootstrap/appServices';
+import { createSettingsUseCases } from '../../settings/application/settingsUseCases';
+import {
+  currentSettingsQueryKey,
+  useAppSettingsQuery,
+} from '../../settings/presentation/useAppSettingsQuery';
+import { SettingsScreen } from '../../settings/screens/SettingsScreen';
 import { createReminderUseCases } from '../application/reminderUseCases';
 import type { ReminderApplicationDependencies } from '../application/ports';
 
+let mockServices: Pick<AppServices, 'settings'> & Partial<Pick<AppServices, 'reminders'>>;
 const mockDirectory = mkdtempSync(join(tmpdir(), 'reminder-departures-'));
 const mockDatabasePath = join(mockDirectory, 'reminders.db');
 let mockDatabase = new DatabaseSync(mockDatabasePath);
@@ -34,6 +45,24 @@ const mockConnection = {
 
 jest.mock('expo-sqlite', () => ({ openDatabaseSync: () => mockConnection }));
 jest.mock('expo-file-system', () => ({ Paths: { document: { uri: 'file:///app/' } } }));
+jest.mock('expo-router', () => ({ useRouter: () => ({}) }));
+jest.mock('../hooks/useRaiseToSpeakGesture', () => ({
+  useRaiseToSpeakGesture: () => ({ sensorStatus: 'waiting', retrySensor: jest.fn() }),
+}));
+jest.mock('../../../bootstrap/appServicesContext', () => {
+  const notificationSettings = {
+    getNotificationPermissionStatus: async () => ({ status: 'granted', label: '許可済み' }),
+  };
+  return {
+    useAppServices: () => ({
+      ...mockServices,
+      analytics: { configured: true },
+      purchases: { getProAccessState: async () => 'unavailable' },
+      raiseToSpeak: { prepare: async () => ({ status: 'ready' }) },
+      notificationSettings,
+    }),
+  };
+});
 
 // Run the real Drizzle repository and startup schema against SQLite, without native bindings.
 const { initializeDatabase } =
@@ -120,6 +149,199 @@ test('startup adds the notice table to an existing database without losing remin
   expect(await repository.getById('existing')).not.toBeNull();
   expect(await repository.listDepartureNotices()).toEqual([]);
 });
+
+test('v8 settings default to bubbles and persist the list mode across startup', async () => {
+  const columns = mockDatabase.prepare('PRAGMA table_info(app_settings)').all();
+  if (columns.some((column) => column.name === 'home_view_mode')) {
+    mockDatabase.exec('ALTER TABLE app_settings DROP COLUMN home_view_mode;');
+  }
+  mockDatabase.exec('PRAGMA user_version = 8;');
+  await initializeDatabase({ ...mockConnection });
+
+  expect((await sqliteSettingsRepository.get()).homeViewMode).toBe('bubble');
+  expect(mockDatabase.prepare('PRAGMA user_version').get()).toEqual({ user_version: 9 });
+  await Promise.all([
+    sqliteSettingsRepository.update({ homeViewMode: 'list' }),
+    sqliteSettingsRepository.update({ defaultTargetTime: '07:00' }),
+  ]);
+
+  mockDatabase.close();
+  mockDatabase = new DatabaseSync(mockDatabasePath);
+  await initializeDatabase({ ...mockConnection });
+  expect(await sqliteSettingsRepository.get()).toMatchObject({
+    defaultTargetTime: '07:00',
+    homeViewMode: 'list',
+  });
+  await sqliteSettingsRepository.update({ homeViewMode: 'bubble', defaultTargetTime: '08:00' });
+});
+
+test.each(['previousNotifyTime', 'allDayNotifyTime'] as const)(
+  'preserves the saved list mode when rescheduling after a %s change finishes',
+  async (timeField) => {
+    const id = 'rescheduled';
+    const targetAt = new Date(2030, 0, 3).toISOString();
+    const now = new Date(2030, 0, 1, 10);
+    insert(id, 'active', targetAt);
+    await repository.updateSchedule(id, {
+      allDay: true,
+      targetAt,
+      previousNotifyAt: new Date(2030, 0, 2, 20).toISOString(),
+      targetNotifyAt: new Date(2030, 0, 3, 9).toISOString(),
+      expiresAt: new Date(2030, 0, 3, 23, 59, 59, 999).toISOString(),
+      previousNotificationId: 'old-previous',
+      targetNotificationId: 'old-target',
+      status: 'active',
+    });
+    const initialSettings = {
+      homeViewMode: 'bubble',
+      previousNotifyTime: '20:00',
+      allDayNotifyTime: '09:00',
+    } as const;
+    await sqliteSettingsRepository.update(initialSettings);
+
+    const rescheduling = Promise.withResolvers<void>();
+    const schedule = jest.fn(async () => {
+      await rescheduling.promise;
+      return { status: 'scheduled' as const, notificationId: 'replacement' };
+    });
+    const scheduleBoth = async () => ({
+      status: 'not-scheduled' as const,
+      reason: 'scheduling-failed' as const,
+      ids: { previousNotificationId: null, targetNotificationId: null },
+    });
+    const widget = { sync: async () => {} };
+    const reminders = createReminderUseCases({
+      reminders: repository,
+      notifications: {
+        scheduleTarget: schedule,
+        schedulePrevious: schedule,
+        schedule: scheduleBoth,
+        scheduleTest: scheduleBoth,
+        getLegacyScheduledNotificationIds: async () => new Set<string>(),
+        cancel: async () => {},
+        cancelOne: async () => {},
+      },
+      settings: {
+        get: sqliteSettingsRepository.get,
+        updatePreviousNotifyTime: (previousNotifyTime) =>
+          sqliteSettingsRepository.update({ previousNotifyTime }),
+        updateAllDayNotifyTime: (allDayNotifyTime) =>
+          sqliteSettingsRepository.update({ allDayNotifyTime }),
+      },
+      widget,
+      proAccess: { getState: async () => 'free' },
+      notificationChannelMigration: { getVersion: async () => 2, setVersion: async () => {} },
+    });
+    mockServices = {
+      reminders: {
+        ...reminders,
+        updatePreviousNotifyTime: (time) => reminders.updatePreviousNotifyTime(time, { now }),
+        updateAllDayNotifyTime: (time) => reminders.updateAllDayNotifyTime(time, { now }),
+      },
+      settings: createSettingsUseCases({
+        settings: sqliteSettingsRepository,
+        reminders,
+        widget,
+        analytics: { setCaptureEnabled: async () => true },
+      }),
+    };
+    const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+    const wrapper = ({ children }: PropsWithChildren) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const { result } = await renderHook(() => useAppSettingsQuery(), { wrapper });
+    await waitFor(() => expect(result.current.settings).toMatchObject(initialSettings));
+
+    const newTime = timeField === 'previousNotifyTime' ? '18:00' : '10:00';
+    let updateTime!: ReturnType<typeof reminders.updatePreviousNotifyTime>;
+    await act(() => {
+      updateTime =
+        timeField === 'previousNotifyTime'
+          ? result.current.updatePreviousNotifyTime(newTime)
+          : result.current.updateAllDayNotifyTime(newTime);
+    });
+    try {
+      await waitFor(() => expect(schedule).toHaveBeenCalledTimes(1));
+      await act(async () => {
+        await result.current.update({ homeViewMode: 'list' });
+      });
+      expect(client.getQueryData(currentSettingsQueryKey)).toMatchObject({ homeViewMode: 'list' });
+    } finally {
+      await act(async () => {
+        rescheduling.resolve();
+        await updateTime;
+      });
+    }
+
+    const expectedSettings = { homeViewMode: 'list', [timeField]: newTime };
+    expect(await sqliteSettingsRepository.get()).toMatchObject(expectedSettings);
+    expect(client.getQueryData(currentSettingsQueryKey)).toMatchObject(expectedSettings);
+    await waitFor(() => expect(result.current.settings).toMatchObject(expectedSettings));
+  },
+);
+
+test.each([
+  ['theme', { theme: 'mint' }],
+  ['analytics consent', { analyticsConsent: 'granted' }],
+] as const)(
+  'keeps the home list switch on after a pending %s update finishes',
+  async (field, patch) => {
+    await sqliteSettingsRepository.update({
+      homeViewMode: 'bubble',
+      theme: 'lavender',
+      analyticsConsent: 'denied',
+    });
+
+    const pending = Promise.withResolvers<void>();
+    const syncWidget = jest.fn(() => pending.promise);
+    const setCaptureEnabled = jest.fn(async () => {
+      await pending.promise;
+      return true;
+    });
+    mockServices = {
+      settings: createSettingsUseCases({
+        settings: sqliteSettingsRepository,
+        widget: { sync: syncWidget },
+        reminders: { cleanup: async () => 0 },
+        analytics: { setCaptureEnabled },
+      }),
+    };
+    const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+    const view = await render(
+      <QueryClientProvider client={client}>
+        <SettingsScreen />
+      </QueryClientProvider>,
+    );
+    const switchLabel = 'ホームをリストで表示';
+    expect((await view.findByRole('switch', { name: switchLabel })).props.value).toBe(false);
+
+    try {
+      if (field === 'theme') {
+        await fireEvent.press(view.getByRole('button', { name: 'ブリーズテーマを選択' }));
+        await waitFor(() => expect(syncWidget).toHaveBeenCalledTimes(1));
+      } else {
+        const analyticsSwitch = await view.findByRole('switch', { name: '匿名の利用状況を共有' });
+        await fireEvent(analyticsSwitch, 'valueChange', true);
+        await waitFor(() => expect(setCaptureEnabled).toHaveBeenCalledWith(true));
+      }
+
+      await fireEvent(view.getByRole('switch', { name: switchLabel }), 'valueChange', true);
+      await waitFor(() =>
+        expect(view.getByRole('switch', { name: switchLabel }).props.value).toBe(true),
+      );
+    } finally {
+      await act(async () => pending.resolve());
+      await waitFor(() => expect(client.isMutating()).toBe(0));
+    }
+
+    const expected = { ...patch, homeViewMode: 'list' };
+    expect(await sqliteSettingsRepository.get()).toMatchObject(expected);
+    expect(client.getQueryData(currentSettingsQueryKey)).toMatchObject(expected);
+    await waitFor(() =>
+      expect(view.getByRole('switch', { name: switchLabel }).props.value).toBe(true),
+    );
+  },
+);
 
 test('expiration skips a reminder rescheduled after the expired scan', async () => {
   insert('moved');

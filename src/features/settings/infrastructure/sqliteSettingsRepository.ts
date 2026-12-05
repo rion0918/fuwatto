@@ -26,6 +26,7 @@ const defaultSettings: NewAppSettingsRow = {
   ...DEFAULT_RAISE_TO_SPEAK_SETTINGS,
   ...DEFAULT_ANALYTICS_SETTINGS,
   theme: 'lavender',
+  homeViewMode: 'bubble',
 };
 
 type CurrentAppSettingsRow = Omit<
@@ -49,11 +50,12 @@ function toDomain(row: CurrentAppSettingsRow): AppSettings {
     raiseToSpeakOnboardingCompleted: row.raiseToSpeakOnboardingCompleted,
     analyticsConsent: row.analyticsConsent,
     theme: coerceAppTheme(row.theme),
+    homeViewMode: row.homeViewMode === 'list' ? 'list' : 'bubble',
   };
 }
 
-async function get() {
-  const rows = await db
+function readSettings() {
+  const row = db
     .select({
       id: appSettings.id,
       previousNotifyTime: appSettings.previousNotifyTime,
@@ -69,20 +71,23 @@ async function get() {
       raiseToSpeakOnboardingCompleted: appSettings.raiseToSpeakOnboardingCompleted,
       analyticsConsent: appSettings.analyticsConsent,
       theme: appSettings.theme,
+      homeViewMode: appSettings.homeViewMode,
     })
     .from(appSettings)
     .where(eq(appSettings.id, DEFAULT_SETTINGS_ID))
-    .limit(1);
-  if (rows[0]) return toDomain(rows[0]);
+    .get();
+  if (row) return toDomain(row);
 
-  await db.insert(appSettings).values(defaultSettings);
+  db.insert(appSettings).values(defaultSettings).run();
   return toDomain(defaultSettings as CurrentAppSettingsRow);
 }
 
 export const sqliteSettingsRepository: SettingsRepository = {
-  get,
+  async get() {
+    return readSettings();
+  },
   async update(input) {
-    const current = await get();
+    const current = readSettings();
     const presetInput: QuickAddPresetTimes = {
       defaultTargetTime: input.defaultTargetTime ?? current.defaultTargetTime,
       noonTargetTime: input.noonTargetTime ?? current.noonTargetTime,
@@ -118,9 +123,9 @@ export const sqliteSettingsRepository: SettingsRepository = {
         input.raiseToSpeakOnboardingCompleted ?? current.raiseToSpeakOnboardingCompleted,
       analyticsConsent: input.analyticsConsent ?? current.analyticsConsent,
       theme: input.theme ?? current.theme,
+      homeViewMode: input.homeViewMode ?? current.homeViewMode,
     };
-    await db
-      .update(appSettings)
+    db.update(appSettings)
       .set({
         previousNotifyTime: next.previousNotifyTime,
         allDayNotifyTime: next.allDayNotifyTime,
@@ -135,8 +140,10 @@ export const sqliteSettingsRepository: SettingsRepository = {
         raiseToSpeakOnboardingCompleted: next.raiseToSpeakOnboardingCompleted,
         analyticsConsent: next.analyticsConsent,
         theme: next.theme,
+        homeViewMode: input.homeViewMode,
       })
-      .where(eq(appSettings.id, DEFAULT_SETTINGS_ID));
+      .where(eq(appSettings.id, DEFAULT_SETTINGS_ID))
+      .run();
     return next;
   },
 };

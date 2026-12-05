@@ -20,6 +20,7 @@ const mockRefreshSettings = jest.fn(async () => ({ data: mockSettings }));
 
 const mockSettings: AppSettings = {
   id: 'default',
+  homeViewMode: 'bubble',
   previousNotifyTime: '20:00',
   allDayNotifyTime: '09:00',
   defaultTargetTime: '08:00',

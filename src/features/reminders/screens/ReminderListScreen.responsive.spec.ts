@@ -15,6 +15,7 @@ import {
 } from './reminderListSelection';
 
 const source = readSource(import.meta.url, './ReminderListScreen.tsx');
+const listViewSource = readSource(import.meta.url, '../components/ReminderListView.tsx');
 
 test('reminder list summary keeps count inside narrow Android widths', () => {
   assertSourceIncludes(source, [
@@ -46,14 +47,9 @@ test('reminder list supports accessible long-press selection and bulk deletion',
     /BackHandler\.addEventListener\('hardwareBackPress'/,
     /const \[isSelectionMode, setIsSelectionMode\] = useState\(false\)/,
     /const \[selectedReminderIds, setSelectedReminderIds\] = useState/,
-    /const longPressTriggeredIdRef = useRef<string \| null>\(null\);/,
     /deleteReminders,/,
-    /onLongPress=\{\(\) =>/,
-    /longPressTriggeredIdRef\.current = reminder\.id;/,
-    /if \(longPressTriggeredIdRef\.current === reminder\.id\)/,
-    /longPressTriggeredIdRef\.current = null;/,
+    /onReminderLongPress=\{\(reminder\) => enterSelectionMode\(reminder\.id\)\}/,
     /triggerReminderSelectionHaptic\(\)/,
-    /checked: isSelected/,
     /\$\{selectedCount\}件選択中/,
     /allSelected=\{allRemindersSelected\}/,
     /Alert\.alert\(\s*'選択したリマインドを削除しますか？'/,
@@ -61,8 +57,16 @@ test('reminder list supports accessible long-press selection and bulk deletion',
     /`\$\{selectedCount\}件を削除`/,
     /isDeletingReminders/,
     /setSelectedReminderIds\(new Set\(\)\)/,
-    /長押しで複数選択できます/,
     /<ReminderSelectionBar/,
+  ]);
+  assertSourceIncludes(listViewSource, [
+    /const longPressTriggeredIdRef = useRef<string \| null>\(null\);/,
+    /onLongPress=\{\(\) =>/,
+    /longPressTriggeredIdRef\.current = reminder\.id;/,
+    /if \(longPressTriggeredIdRef\.current === reminder\.id\)/,
+    /longPressTriggeredIdRef\.current = null;/,
+    /checked: isSelected/,
+    /長押しで複数選択できます/,
   ]);
 });
 

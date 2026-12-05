@@ -129,6 +129,7 @@ function makeDependencies(events: string[]): ReminderApplicationDependencies {
         raiseToSpeakOnboardingCompleted: false,
         analyticsConsent: 'unknown',
         theme: 'sky',
+        homeViewMode: 'bubble',
       }),
       updatePreviousNotifyTime: async (nextPreviousNotifyTime) => {
         events.push(`settings:${nextPreviousNotifyTime}`);
@@ -147,6 +148,7 @@ function makeDependencies(events: string[]): ReminderApplicationDependencies {
           raiseToSpeakOnboardingCompleted: false,
           analyticsConsent: 'unknown',
           theme: 'sky',
+          homeViewMode: 'bubble',
         };
       },
       updateAllDayNotifyTime: async (nextAllDayNotifyTime) => {
@@ -167,6 +169,7 @@ function makeDependencies(events: string[]): ReminderApplicationDependencies {
           raiseToSpeakOnboardingCompleted: false,
           analyticsConsent: 'unknown',
           theme: 'sky',
+          homeViewMode: 'bubble',
         };
       },
     },
@@ -4060,6 +4063,7 @@ test('listVisible includes retained expired reminders regardless of the legacy p
     raiseToSpeakOnboardingCompleted: false,
     analyticsConsent: 'unknown',
     theme: 'sky',
+    homeViewMode: 'bubble',
   });
   dependencies.reminders.listVisible = async (includeExpired) => {
     events.push(`list-visible:${includeExpired}`);
@@ -4094,6 +4098,7 @@ test('cleanup retains expired reminders without cancelling notifications when au
     raiseToSpeakOnboardingCompleted: false,
     analyticsConsent: 'unknown',
     theme: 'sky',
+    homeViewMode: 'bubble',
   });
 
   const result = await createReminderUseCases(dependencies).cleanup(

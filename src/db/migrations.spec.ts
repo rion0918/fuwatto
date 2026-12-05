@@ -26,7 +26,7 @@ function makeDatabase(userVersion: number, columns: string[] = []) {
 test('fresh database runs sequential migrations and records the current version', async () => {
   const fake = makeDatabase(0);
   await runDatabaseMigrations(fake.database);
-  assert.equal(fake.getVersion(), 8);
+  assert.equal(fake.getVersion(), 9);
   assert.match(fake.statements.join('\n'), /CREATE TABLE IF NOT EXISTS reminders/);
   assert.match(fake.statements.join('\n'), /ADD COLUMN noon_target_time/);
   assert.match(fake.statements.join('\n'), /ADD COLUMN evening_target_time/);
@@ -52,12 +52,16 @@ test('fresh database runs sequential migrations and records the current version'
     fake.statements.join('\n'),
     /UPDATE app_settings SET raise_to_speak_onboarding_completed = 1/,
   );
+  assert.match(
+    fake.statements.join('\n'),
+    /ADD COLUMN home_view_mode TEXT NOT NULL DEFAULT 'bubble'/,
+  );
 });
 
 test('legacy database adds the notification sound column once', async () => {
   const fake = makeDatabase(1, ['id', 'theme']);
   await runDatabaseMigrations(fake.database);
-  assert.equal(fake.getVersion(), 8);
+  assert.equal(fake.getVersion(), 9);
   assert.equal(
     fake.statements.filter((statement) =>
       statement.includes('ADD COLUMN notification_sound_enabled'),
@@ -70,7 +74,7 @@ test('legacy database adds the notification sound column once', async () => {
   );
 });
 
-test('migration rerun is idempotent', async () => {
+test('migration from v8 adds home view mode only once', async () => {
   const fake = makeDatabase(8, [
     'id',
     'notification_sound_enabled',
@@ -87,11 +91,16 @@ test('migration rerun is idempotent', async () => {
     'all_day_notify_time',
   ]);
   await runDatabaseMigrations(fake.database);
-  assert.deepEqual(fake.statements, []);
+  assert.deepEqual(fake.statements, [
+    "ALTER TABLE app_settings ADD COLUMN home_view_mode TEXT NOT NULL DEFAULT 'bubble';",
+    'PRAGMA user_version = 9;',
+  ]);
+  await runDatabaseMigrations(fake.database);
+  assert.equal(fake.statements.length, 2);
 });
 
 test('current database repairs a missing all-day reminder column', async () => {
-  const fake = makeTableAwareDatabase(8, {
+  const fake = makeTableAwareDatabase(9, {
     reminders: ['id'],
     app_settings: [
       'id',
@@ -104,7 +113,7 @@ test('current database repairs a missing all-day reminder column', async () => {
 
   await runDatabaseMigrations(fake.database);
 
-  assert.equal(fake.getVersion(), 8);
+  assert.equal(fake.getVersion(), 9);
   assert.deepEqual(fake.getColumns('reminders'), ['id', 'all_day']);
   assert.deepEqual(fake.getColumns('app_settings'), [
     'id',
@@ -112,18 +121,19 @@ test('current database repairs a missing all-day reminder column', async () => {
     'notification_channel_version',
     'all_day_notify_time',
     'raise_to_speak_onboarding_completed',
+    'home_view_mode',
   ]);
 });
 
 test('current database repairs missing all-day settings and compatibility columns', async () => {
-  const fake = makeTableAwareDatabase(8, {
+  const fake = makeTableAwareDatabase(9, {
     reminders: ['id', 'all_day'],
     app_settings: ['id'],
   });
 
   await runDatabaseMigrations(fake.database);
 
-  assert.equal(fake.getVersion(), 8);
+  assert.equal(fake.getVersion(), 9);
   assert.deepEqual(fake.getColumns('reminders'), ['id', 'all_day']);
   assert.deepEqual(fake.getColumns('app_settings'), [
     'id',
@@ -131,6 +141,7 @@ test('current database repairs missing all-day settings and compatibility column
     'notification_channel_version',
     'all_day_notify_time',
     'raise_to_speak_onboarding_completed',
+    'home_view_mode',
   ]);
 });
 
@@ -148,7 +159,7 @@ test('legacy version 5 database repairs a missing analytics consent column', asy
 
   await runDatabaseMigrations(fake.database);
 
-  assert.equal(fake.getVersion(), 8);
+  assert.equal(fake.getVersion(), 9);
   assert.equal(
     fake.statements.filter((statement) => statement.includes('ADD COLUMN analytics_consent'))
       .length,
@@ -164,7 +175,7 @@ test('v2 database adds all quick-add preset columns with current defaults', asyn
   const fake = makeDatabase(2, ['id', 'notification_sound_enabled']);
   await runDatabaseMigrations(fake.database);
 
-  assert.equal(fake.getVersion(), 8);
+  assert.equal(fake.getVersion(), 9);
   const migration = fake.statements.join('\n');
   assert.match(migration, /ADD COLUMN noon_target_time TEXT NOT NULL DEFAULT '12:00'/);
   assert.match(migration, /ADD COLUMN evening_target_time TEXT NOT NULL DEFAULT '18:00'/);
@@ -181,7 +192,7 @@ test('v3 database adds raise-to-speak settings disabled by default', async () =>
   ]);
   await runDatabaseMigrations(fake.database);
 
-  assert.equal(fake.getVersion(), 8);
+  assert.equal(fake.getVersion(), 9);
   const migration = fake.statements.join('\n');
   assert.match(migration, /ADD COLUMN raise_to_speak_enabled INTEGER NOT NULL DEFAULT 0/);
   assert.match(migration, /ADD COLUMN raise_to_speak_intro_seen INTEGER NOT NULL DEFAULT 0/);
@@ -199,7 +210,7 @@ test('v4 database adds analytics consent and leaves notification compatibility t
   ]);
   await runDatabaseMigrations(fake.database);
 
-  assert.equal(fake.getVersion(), 8);
+  assert.equal(fake.getVersion(), 9);
   assert.match(
     fake.statements.join('\n'),
     /ADD COLUMN analytics_consent TEXT NOT NULL DEFAULT 'unknown'/,
@@ -222,7 +233,7 @@ test('existing v7 database with zero reminders marks raise-to-speak onboarding c
 
   await runDatabaseMigrations(fake.database);
 
-  assert.equal(fake.getVersion(), 8);
+  assert.equal(fake.getVersion(), 9);
   assert.ok(fake.getColumns('app_settings').includes('raise_to_speak_onboarding_completed'));
   const migrationSql = fake.statements.join('\n');
   assert.match(migrationSql, /UPDATE app_settings SET raise_to_speak_onboarding_completed = 1;/);
@@ -239,7 +250,7 @@ test('existing app_settings table at user_version 0 is treated as an existing da
 
   await runDatabaseMigrations(fake.database);
 
-  assert.equal(fake.getVersion(), 8);
+  assert.equal(fake.getVersion(), 9);
   assert.match(
     fake.statements.join('\n'),
     /UPDATE app_settings SET raise_to_speak_onboarding_completed = 1;/,

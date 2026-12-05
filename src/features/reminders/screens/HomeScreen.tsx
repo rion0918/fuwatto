@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -21,6 +21,7 @@ import { ReminderDetailSheet } from '../components/ReminderDetailSheet';
 import { ReminderDepartureSheet } from '../components/ReminderDepartureSheet';
 import { ReminderReviewEntry } from '../components/ReminderReviewEntry';
 import { ReminderInputSheet } from '../components/ReminderInputSheet';
+import { ReminderListView } from '../components/ReminderListView';
 import { NotificationPermissionIntroModal } from '../components/NotificationPermissionIntroModal';
 import { RaiseToSpeakIntroModal } from '../components/RaiseToSpeakIntroModal';
 import { ReminderSelectionBar } from '../components/ReminderSelectionBar';
@@ -55,7 +56,6 @@ const HOME_BOTTOM_CONTROLS_OFFSET = 12;
 const HOME_BUBBLE_CONTROLS_GAP = 8;
 const HOME_BUBBLE_BOARD_BOTTOM_RESERVE =
   HOME_ADD_BUTTON_SIZE + HOME_BOTTOM_CONTROLS_OFFSET + HOME_BUBBLE_CONTROLS_GAP;
-const MAX_VISIBLE_HOME_BUBBLES = 12;
 
 type QuickAddSource = 'home_button' | 'widget_deep_link' | 'raise_to_speak';
 type QuickAddOptions = { focusTitle?: boolean; inputMode?: QuickAddInputMode };
@@ -125,6 +125,7 @@ export function HomeScreen() {
     (state) => state.isNotificationTestModeEnabled,
   );
   const { settings, refresh: refreshSettings, update: updateSettings } = useAppSettings();
+  const isListMode = settings?.homeViewMode === 'list';
   const quickAddPresets = useMemo(
     () =>
       settings
@@ -191,9 +192,7 @@ export function HomeScreen() {
     };
   }, [reminders]);
   const activeReminderCount = upcomingReminders.length;
-  const visibleReminderIdsRef = useRef<Set<string>>(
-    new Set(upcomingReminders.slice(0, MAX_VISIBLE_HOME_BUBBLES).map((reminder) => reminder.id)),
-  );
+  const visibleReminderIdsRef = useRef(new Set<string>());
   const selectedCount = selectedReminderIds.size;
   const allRemindersSelected =
     upcomingReminders.length > 0 && selectedCount === upcomingReminders.length;
@@ -509,6 +508,11 @@ export function HomeScreen() {
       resolve();
     }
   }, []);
+
+  useLayoutEffect(() => {
+    // 切替前の泡を待機対象から外し、新しいボードの可視ID通知を待つ。
+    handleVisibleReminderIdsChange([]);
+  }, [handleVisibleReminderIdsChange, isListMode]);
 
   const toggleSelectAll = useCallback(() => {
     if (isSelectionBusy) return;
@@ -912,7 +916,9 @@ export function HomeScreen() {
           setSelectedReminderId((current) => (current === reminder.id ? null : current));
           removeReminder(reminder.id);
           void refresh({ silent: true });
-          void storeReview?.recordBubbleCompleted();
+          if (!isListMode) {
+            void storeReview?.recordBubbleCompleted();
+          }
         } finally {
           // 成功・失敗・例外のいずれでも泡の固定（freezeLayout）とモーション状態を残さない。
           if (shouldAnimate && isMountedRef.current) {
@@ -923,7 +929,15 @@ export function HomeScreen() {
         isReminderDeletionInProgressRef.current = false;
       }
     },
-    [analytics, deleteReminder, refresh, removeReminder, storeReview, waitForDeleteMotion],
+    [
+      analytics,
+      deleteReminder,
+      isListMode,
+      refresh,
+      removeReminder,
+      storeReview,
+      waitForDeleteMotion,
+    ],
   );
 
   const handleCloseReminderDetail = useCallback(
@@ -1065,7 +1079,7 @@ export function HomeScreen() {
 
   const isAddButtonDisabled = isSaving;
   const isBubbleIdleDisabled = isSaving;
-  const isEmptyHome = !loading && !error && upcomingReminders.length === 0;
+  const isEmptyBubbleHome = !isListMode && !loading && !error && upcomingReminders.length === 0;
   const nextReminder = upcomingReminders.find((reminder) => !reminder.allDay) ?? null;
   const nextReminderLabel = nextReminder
     ? formatReminderBubbleDateTime(nextReminder.targetAt, new Date(), nextReminder.allDay)
@@ -1221,29 +1235,49 @@ export function HomeScreen() {
 
       <View
         testID="home-bubble-board-container"
-        style={[styles.bubbleBoardContainer, isEmptyHome ? styles.bubbleBoardContainerEmpty : null]}
+        style={[
+          styles.bubbleBoardContainer,
+          isEmptyBubbleHome ? styles.bubbleBoardContainerEmpty : null,
+        ]}
       >
-        <ReminderBubbleBoard
-          reminders={upcomingReminders}
-          loading={loading}
-          error={error}
-          selectedReminderId={selectedReminderId}
-          selectedReminderIds={selectedReminderIds}
-          selectionMode={isSelectionMode}
-          deleteMotion={deleteMotion}
-          deleteMotions={bulkDeleteMotions}
-          freezeLayout={isQuickAddOpen || isBulkDeletionInProgress || Boolean(deleteMotion)}
-          idleDisabled={isBubbleIdleDisabled}
-          interactionDisabled={isSelectionBusy}
-          onReminderPress={handleReminderPress}
-          onReminderLongPress={handleReminderLongPress}
-          onDeleteMotionComplete={handleDeleteMotionComplete}
-          onOverflowPress={handleOpenReminderList}
-          onVisibleReminderIdsChange={handleVisibleReminderIdsChange}
-          onEmptyPress={handlePressAdd}
-          emptyDisabled={isAddButtonDisabled}
-          verticalLayoutMode="homeTimeline"
-        />
+        {isListMode ? (
+          <View style={{ flex: 1, paddingHorizontal: contentHorizontalPadding }}>
+            <ReminderListView
+              reminders={upcomingReminders}
+              loading={loading}
+              error={error}
+              emptyTitle="これからの予定はありません"
+              emptyMessage="＋ボタンから予定を追加できます"
+              selectionMode={isSelectionMode}
+              selectedReminderIds={selectedReminderIds}
+              interactionDisabled={isSelectionBusy}
+              onReminderPress={handleReminderPress}
+              onReminderLongPress={handleReminderLongPress}
+            />
+          </View>
+        ) : (
+          <ReminderBubbleBoard
+            reminders={upcomingReminders}
+            loading={loading}
+            error={error}
+            selectedReminderId={selectedReminderId}
+            selectedReminderIds={selectedReminderIds}
+            selectionMode={isSelectionMode}
+            deleteMotion={deleteMotion}
+            deleteMotions={bulkDeleteMotions}
+            freezeLayout={isQuickAddOpen || isBulkDeletionInProgress || Boolean(deleteMotion)}
+            idleDisabled={isBubbleIdleDisabled}
+            interactionDisabled={isSelectionBusy}
+            onReminderPress={handleReminderPress}
+            onReminderLongPress={handleReminderLongPress}
+            onDeleteMotionComplete={handleDeleteMotionComplete}
+            onOverflowPress={handleOpenReminderList}
+            onVisibleReminderIdsChange={handleVisibleReminderIdsChange}
+            onEmptyPress={handlePressAdd}
+            emptyDisabled={isAddButtonDisabled}
+            verticalLayoutMode="homeTimeline"
+          />
+        )}
         {pastReminders.length > 0 && !isSelectionMode && !loading && !error ? (
           <View
             testID="home-past-reminders-entry-container"
@@ -1301,42 +1335,44 @@ export function HomeScreen() {
             isCompactPhoneWidth ? styles.bottomControlsCompact : null,
           ]}
         />
-      ) : !isEmptyHome ? (
+      ) : !isEmptyBubbleHome ? (
         <View
           testID="home-bottom-controls"
           pointerEvents="box-none"
           style={[styles.bottomControls, isCompactPhoneWidth ? styles.bottomControlsCompact : null]}
         >
-          <View
-            accessibilityLabel="シャボン玉の色。今日、明日、2から3日後、4日以上先"
-            accessibilityRole="text"
-            className="min-h-[48px] flex-row items-center justify-around gap-[6px] rounded-[24px] px-[12px]"
-            style={[styles.dueLegend, isCompactPhoneWidth ? styles.dueLegendCompact : null]}
-          >
-            {dueLegendItems.map((item) => (
-              <View
-                key={item.label}
-                className="min-w-0 flex-1 items-center justify-center gap-[3px]"
-              >
+          {!isListMode ? (
+            <View
+              accessibilityLabel="シャボン玉の色。今日、明日、2から3日後、4日以上先"
+              accessibilityRole="text"
+              className="min-h-[48px] flex-row items-center justify-around gap-[6px] rounded-[24px] px-[12px]"
+              style={[styles.dueLegend, isCompactPhoneWidth ? styles.dueLegendCompact : null]}
+            >
+              {dueLegendItems.map((item) => (
                 <View
-                  className="h-[18px] w-[18px] rounded-[9px] border-[1.4px]"
-                  style={[
-                    styles.dueLegendBubble,
-                    {
-                      backgroundColor: item.color.background,
-                      borderColor: item.color.border,
-                    },
-                  ]}
-                />
-                <Text
-                  numberOfLines={1}
-                  className="text-center text-[12px] font-semibold leading-[16px] text-app-ink"
+                  key={item.label}
+                  className="min-w-0 flex-1 items-center justify-center gap-[3px]"
                 >
-                  {item.label}
-                </Text>
-              </View>
-            ))}
-          </View>
+                  <View
+                    className="h-[18px] w-[18px] rounded-[9px] border-[1.4px]"
+                    style={[
+                      styles.dueLegendBubble,
+                      {
+                        backgroundColor: item.color.background,
+                        borderColor: item.color.border,
+                      },
+                    ]}
+                  />
+                  <Text
+                    numberOfLines={1}
+                    className="text-center text-[12px] font-semibold leading-[16px] text-app-ink"
+                  >
+                    {item.label}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
 
           <Pressable
             accessibilityRole="button"
@@ -1522,6 +1558,7 @@ const styles = StyleSheet.create({
     bottom: HOME_BOTTOM_CONTROLS_OFFSET,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'flex-end',
     gap: 10,
   },
   selectionControls: {

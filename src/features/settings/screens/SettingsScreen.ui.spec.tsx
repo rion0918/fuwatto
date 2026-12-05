@@ -42,6 +42,7 @@ let mockRaiseGestureOptions: {
 function makeSettings(): AppSettings {
   return {
     id: 'default',
+    homeViewMode: 'bubble',
     previousNotifyTime: '20:00',
     defaultTargetTime: '08:00',
     noonTargetTime: '12:00',
@@ -249,6 +250,20 @@ describe('SettingsScreen raise-to-speak setup', () => {
     expect(view.queryByLabelText('朝の時刻を変更')).toBeNull();
     expect(view.queryByLabelText('ドリームテーマを選択')).toBeNull();
     view.unmount();
+  });
+
+  it('switches the home view between bubbles and a list', async () => {
+    const view = await render(<SettingsScreen />);
+    const switchLabel = 'ホームをリストで表示';
+    expect(view.getByRole('switch', { name: switchLabel }).props.value).toBe(false);
+
+    await fireEvent(view.getByRole('switch', { name: switchLabel }), 'valueChange', true);
+    expect(mockSettingsUpdate).toHaveBeenLastCalledWith({ homeViewMode: 'list' });
+    expect(view.getByRole('switch', { name: switchLabel }).props.value).toBe(true);
+
+    await fireEvent(view.getByRole('switch', { name: switchLabel }), 'valueChange', false);
+    expect(mockSettingsUpdate).toHaveBeenLastCalledWith({ homeViewMode: 'bubble' });
+    expect(view.getByRole('switch', { name: switchLabel }).props.value).toBe(false);
   });
 
   it('edits the previous notification time from the timeline', async () => {

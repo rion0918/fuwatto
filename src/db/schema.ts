@@ -72,6 +72,9 @@ export const appSettings = sqliteTable('app_settings', {
     .notNull()
     .default('unknown'),
   notificationChannelVersion: integer('notification_channel_version').notNull().default(0),
+  homeViewMode: text('home_view_mode', { enum: ['bubble', 'list'] })
+    .notNull()
+    .default('bubble'),
   theme: text('theme', { enum: ['sky', 'lavender', 'mint'] })
     .notNull()
     .default('lavender'),

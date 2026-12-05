@@ -31,6 +31,7 @@ export const db = drizzle(sqlite, { schema });
 
 async function initializeNotificationPermissionCompatibility(database: MigrationDatabase) {
   const result = await database.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
+  const version = result?.user_version ?? 0;
   const columns = await database.getAllAsync<{ name: string }>('PRAGMA table_info(app_settings)');
   const needsNotificationPermissionColumn = !columns.some(
     (column) => column.name === 'notification_permission_intro_seen',
@@ -42,7 +43,7 @@ async function initializeNotificationPermissionCompatibility(database: Migration
     (column) => column.name === 'notification_channel_version',
   );
   if (
-    (result?.user_version ?? 0) >= NOTIFICATION_PERMISSION_DATABASE_VERSION &&
+    version >= NOTIFICATION_PERMISSION_DATABASE_VERSION &&
     !needsNotificationPermissionColumn &&
     !needsAnalyticsConsentColumn &&
     !needsNotificationChannelVersionColumn
@@ -71,7 +72,9 @@ async function initializeNotificationPermissionCompatibility(database: Migration
     `);
   }
 
-  await database.execAsync(`PRAGMA user_version = 6;`);
+  if (version < NOTIFICATION_PERMISSION_DATABASE_VERSION) {
+    await database.execAsync(`PRAGMA user_version = 6;`);
+  }
   await database.execAsync(`
     INSERT OR IGNORE INTO app_settings (
       id,

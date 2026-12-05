@@ -279,6 +279,7 @@ export function SettingsScreen() {
   const [isAnalyticsPreferenceLoading, setIsAnalyticsPreferenceLoading] = useState(true);
   const [isPurchaseActionPending, setIsPurchaseActionPending] = useState(false);
   const [isRaiseToSpeakUpdatePending, setIsRaiseToSpeakUpdatePending] = useState(false);
+  const [isHomeViewModeUpdatePending, setIsHomeViewModeUpdatePending] = useState(false);
   const [isRaiseToSpeakIntroOpen, setIsRaiseToSpeakIntroOpen] = useState(false);
   const [legalDocument, setLegalDocument] = useState<LegalDocument | null>(null);
   const isPreviousTimeUpdateRequestedRef = useRef(false);
@@ -435,6 +436,19 @@ export function SettingsScreen() {
     } catch (error) {
       console.warn('Failed to update theme', error);
       Alert.alert('テーマを変更できませんでした', '時間をおいてもう一度お試しください。');
+    }
+  };
+
+  const saveHomeViewMode = async (showList: boolean) => {
+    if (isHomeViewModeUpdatePending) return;
+    setIsHomeViewModeUpdatePending(true);
+    try {
+      await update({ homeViewMode: showList ? 'list' : 'bubble' });
+    } catch (error) {
+      console.warn('Failed to update home view mode', error);
+      Alert.alert('ホームの表示を変更できませんでした', '時間をおいてもう一度お試しください。');
+    } finally {
+      setIsHomeViewModeUpdatePending(false);
     }
   };
 
@@ -706,6 +720,18 @@ export function SettingsScreen() {
               value={settings.theme}
               onChange={(theme) => void saveTheme(theme)}
             />
+          </SettingsSection>
+          <SettingsSection>
+            <SettingRow icon="list-outline" title="ホームをリストで表示">
+              <Switch
+                accessibilityLabel="ホームをリストで表示"
+                value={settings.homeViewMode === 'list'}
+                disabled={isHomeViewModeUpdatePending}
+                onValueChange={(value) => void saveHomeViewMode(value)}
+                trackColor={{ false: '#CBD5E1', true: palette.mintDeep }}
+                thumbColor={palette.white}
+              />
+            </SettingRow>
           </SettingsSection>
           <SettingsSection title="お知らせ">
             <SettingsNotificationTimeline

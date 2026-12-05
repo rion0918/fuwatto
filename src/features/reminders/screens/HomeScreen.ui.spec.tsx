@@ -32,7 +32,9 @@ const mockRaiseToSpeakPrepare = jest.fn();
 const mockRefreshReminders = jest.fn(async () => ({ data: mockReminders, error: null }));
 const mockCreateReminder = jest.fn();
 const mockDeleteReminder = jest.fn();
+const mockDeleteReminders = jest.fn();
 const mockRemoveReminder = jest.fn();
+const mockRemoveReminders = jest.fn();
 const mockRecordQuickAddCompleted = jest.fn(async () => false);
 const mockRecordBubbleCompleted = jest.fn(async () => false);
 const mockEnsureFirstSeen = jest.fn(async () => {});
@@ -72,6 +74,7 @@ let mockOpenedDetailReminderId: string | null = null;
 function makeSettings(overrides: Partial<AppSettings> = {}): AppSettings {
   return {
     id: 'default',
+    homeViewMode: 'bubble',
     previousNotifyTime: '20:00',
     allDayNotifyTime: '09:00',
     defaultTargetTime: '08:00',
@@ -222,10 +225,10 @@ jest.mock('../presentation/useRemindersQuery', () => ({
     error: null,
     refresh: mockRefreshReminders,
     removeReminder: mockRemoveReminder,
-    removeReminders: jest.fn(),
+    removeReminders: mockRemoveReminders,
     createReminder: mockCreateReminder,
     deleteReminder: mockDeleteReminder,
-    deleteReminders: jest.fn(),
+    deleteReminders: mockDeleteReminders,
     updateReminderTitle: jest.fn(),
     updateReminderSchedule: jest.fn(),
     isCreating: false,
@@ -275,13 +278,14 @@ jest.mock('../components/ReminderBubbleBoard', () => ({
     onVisibleReminderIdsChange?: (ids: string[]) => void;
   }) => {
     const React = jest.requireActual<typeof import('react')>('react');
-    const visibleIdsKey = mockBoardVisibleReminderIds?.join('\n') ?? null;
+    const visibleIdsKey = (
+      mockBoardVisibleReminderIds ?? reminders.slice(0, 12).map(({ id }) => id)
+    ).join('\n');
     mockBoardReminders = reminders;
     mockBoardDeleteMotion = deleteMotion ?? null;
     mockBoardFreezeLayout = Boolean(freezeLayout);
     mockBoardOnDeleteMotionComplete = onDeleteMotionComplete ?? null;
     React.useEffect(() => {
-      if (visibleIdsKey === null) return;
       onVisibleReminderIdsChange?.(visibleIdsKey ? visibleIdsKey.split('\n') : []);
     }, [onVisibleReminderIdsChange, visibleIdsKey]);
     return null;
@@ -573,17 +577,21 @@ describe('HomeScreen first-run raise-to-speak onboarding', () => {
     });
   });
 
-  it('defers widget add deep link until onboarding closes', async () => {
-    mockRouteParams = { action: 'add', intent: '1' };
-    const view = await render(<HomeScreen />);
+  it.each(['bubble', 'list'] as const)(
+    'defers widget add until %s home onboarding closes',
+    async (homeViewMode) => {
+      mockSettingsState = makeSettings({ homeViewMode });
+      mockRouteParams = { action: 'add', intent: '1' };
+      const view = await render(<HomeScreen />);
 
-    expect(view.queryByTestId('quick-add-open')).toBeNull();
+      expect(view.queryByTestId('quick-add-open')).toBeNull();
 
-    await fireEvent.press(view.getByText('オフのままはじめる'));
-    await waitFor(() => {
-      expect(view.getByTestId('quick-add-open')).toBeOnTheScreen();
-    });
-  });
+      await fireEvent.press(view.getByText('オフのままはじめる'));
+      await waitFor(() => {
+        expect(view.getByTestId('quick-add-open')).toBeOnTheScreen();
+      });
+    },
+  );
 
   it('keeps past reminders outside the floating board and opens them through their own entry', async () => {
     mockSettingsState = makeSettings({
@@ -679,33 +687,81 @@ describe('HomeScreen first-run raise-to-speak onboarding', () => {
     );
   });
 
-  it('defers widget view deep link until onboarding closes', async () => {
-    const reminder: Reminder = {
-      id: 'rem-1',
-      title: '牛乳を買う',
-      allDay: false,
-      targetAt: '2026-11-16T08:00:00.000Z',
-      previousNotifyAt: '2026-11-15T20:00:00.000Z',
-      targetNotifyAt: '2026-11-16T08:00:00.000Z',
-      expiresAt: '2026-11-16T23:59:59.999Z',
-      previousNotificationId: null,
-      targetNotificationId: null,
-      status: 'active',
-      createdAt: '2026-11-15T10:00:00.000Z',
-      updatedAt: '2026-11-15T10:00:00.000Z',
-    };
-    mockReminders = [reminder];
-    mockRouteParams = { action: 'view', id: 'rem-1', intent: '2' };
-    const view = await render(<HomeScreen />);
+  it.each(['bubble', 'list'] as const)(
+    'defers widget view until %s home onboarding closes',
+    async (homeViewMode) => {
+      mockSettingsState = makeSettings({ homeViewMode });
+      const reminder: Reminder = {
+        id: 'rem-1',
+        title: '牛乳を買う',
+        allDay: false,
+        targetAt: '2026-11-16T08:00:00.000Z',
+        previousNotifyAt: '2026-11-15T20:00:00.000Z',
+        targetNotifyAt: '2026-11-16T08:00:00.000Z',
+        expiresAt: '2026-11-16T23:59:59.999Z',
+        previousNotificationId: null,
+        targetNotificationId: null,
+        status: 'active',
+        createdAt: '2026-11-15T10:00:00.000Z',
+        updatedAt: '2026-11-15T10:00:00.000Z',
+      };
+      mockReminders = [reminder];
+      mockRouteParams = { action: 'view', id: 'rem-1', intent: '2' };
+      const view = await render(<HomeScreen />);
 
-    expect(mockRefreshReminders).toHaveBeenCalledTimes(1);
-    expect(mockOpenedDetailReminderId).toBeNull();
+      expect(mockRefreshReminders).toHaveBeenCalledTimes(1);
+      expect(mockOpenedDetailReminderId).toBeNull();
 
-    await fireEvent.press(view.getByText('オフのままはじめる'));
-    await waitFor(() => {
-      expect(mockRefreshReminders).toHaveBeenCalledTimes(2);
-      expect(view.getByTestId('detail-open')).toHaveTextContent('rem-1');
+      await fireEvent.press(view.getByText('オフのままはじめる'));
+      await waitFor(() => {
+        expect(mockRefreshReminders).toHaveBeenCalledTimes(2);
+        expect(view.getByTestId('detail-open')).toHaveTextContent('rem-1');
+      });
+    },
+  );
+
+  it('opens quick add and tilt voice input on a list home containing only past plans', async () => {
+    mockSettingsState = makeSettings({
+      homeViewMode: 'list',
+      raiseToSpeakOnboardingCompleted: true,
+      raiseToSpeakEnabled: true,
+      raiseToSpeakIntroSeen: true,
     });
+    mockReminders = [
+      {
+        id: 'past-only',
+        title: '昨日の予定',
+        targetAt: '2000-01-01T10:00:00.000Z',
+        expiresAt: '2000-01-01T10:00:00.000Z',
+        previousNotifyAt: '',
+        targetNotifyAt: '',
+        previousNotificationId: null,
+        targetNotificationId: null,
+        status: 'expired',
+        createdAt: '',
+        updatedAt: '',
+      },
+    ];
+    const view = await render(<HomeScreen />);
+    expect(view.queryByText('昨日の予定')).toBeNull();
+    expect(view.getByText('これからの予定はありません')).toBeOnTheScreen();
+    expect(view.queryByLabelText(/^シャボン玉の色/)).toBeNull();
+    await fireEvent.press(view.getByLabelText('過ぎた予定、1件を開く'));
+    expect(mockRouter.push).toHaveBeenCalledWith({
+      pathname: '/reminders-list',
+      params: { filter: 'past' },
+    });
+
+    await fireEvent.press(view.getByLabelText('リマインダーを追加'));
+    expect(view.getByTestId('quick-add-open')).toBeOnTheScreen();
+    await act(async () => {
+      mockUseReminderUiStore.getState().closeQuickAdd();
+    });
+    expect(mockRaiseGestureOptions?.blocked).toBe(false);
+    await act(async () => {
+      await mockRaiseGestureOptions?.onStart();
+    });
+    expect(view.getByTestId('quick-add-open')).toHaveTextContent('voice');
   });
 
   it('records clean quick add completions for store review when the sheet closes', async () => {
@@ -838,10 +894,15 @@ describe('HomeScreen first-run raise-to-speak onboarding', () => {
     });
   });
 
-  it.each(['active', 'expired'] as const)(
-    'keeps the notification target open when deletion of a different %s reminder completes',
-    async (status) => {
+  it.each([
+    ['active', 'bubble'],
+    ['expired', 'bubble'],
+    ['active', 'list'],
+  ] as const)(
+    'keeps the notification target open after deleting a different %s reminder in %s mode',
+    async (status, homeViewMode) => {
       mockSettingsState = makeSettings({
+        homeViewMode,
         raiseToSpeakOnboardingCompleted: true,
         notificationPermissionIntroSeen: true,
       });
@@ -1005,6 +1066,79 @@ describe('HomeScreen first-run raise-to-speak onboarding', () => {
       expect(mockRemoveReminder).toHaveBeenCalledWith('rem-visible');
       expect(mockRefreshReminders).toHaveBeenCalledWith({ silent: true });
       expectDeletionLocksReleased();
+    });
+
+    it('releases a pending burst on switch to list and deletes list rows without waiting', async () => {
+      mockBoardVisibleReminderIds = [visibleReminder.id, hiddenReminder.id];
+      const view = await render(<HomeScreen />);
+      expect(view.getByLabelText(/^シャボン玉の色/)).toBeOnTheScreen();
+      let bubbleDeletion!: ReturnType<typeof startDeletion>;
+      await act(async () => {
+        bubbleDeletion = startDeletion(visibleReminder);
+      });
+      expect(bubbleDeletion.state.settled).toBe(false);
+
+      mockReminders = [hiddenReminder, laterReminder];
+      await act(async () => {
+        mockSetSettingsState({ ...makeSettings(), homeViewMode: 'list' });
+      });
+      expect(bubbleDeletion.state.settled).toBe(true);
+      expect(mockRecordBubbleCompleted).toHaveBeenCalledTimes(1);
+      expect(view.queryByLabelText(/^シャボン玉の色/)).toBeNull();
+      const row = view.getByLabelText(`${hiddenReminder.title}の詳細を開く`);
+      await fireEvent.press(row);
+      expect(view.getByTestId('detail-open')).toHaveTextContent(hiddenReminder.id);
+
+      let listDeletion!: ReturnType<typeof startDeletion>;
+      await act(async () => {
+        listDeletion = startDeletion(hiddenReminder);
+      });
+      expect(listDeletion.state.settled).toBe(true);
+      expect(mockRemoveReminder).toHaveBeenCalledWith(hiddenReminder.id);
+      expect(mockRecordBubbleCompleted).toHaveBeenCalledTimes(1);
+
+      mockBoardVisibleReminderIds = [laterReminder.id];
+      await act(async () => {
+        mockSetSettingsState(makeSettings());
+      });
+      expect(view.getByLabelText(/^シャボン玉の色/)).toBeOnTheScreen();
+      let nextBubbleDeletion!: ReturnType<typeof startDeletion>;
+      await act(async () => {
+        nextBubbleDeletion = startDeletion(laterReminder);
+      });
+      expect(nextBubbleDeletion.state.settled).toBe(false);
+      await act(async () => {
+        mockBoardOnDeleteMotionComplete?.(laterReminder.id, 'bursting');
+      });
+      expect(nextBubbleDeletion.state.settled).toBe(true);
+      expect(mockRecordBubbleCompleted).toHaveBeenCalledTimes(2);
+    });
+
+    it('bulk deletes selected list rows after switching from visible bubbles', async () => {
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      mockDeleteReminders.mockResolvedValueOnce([visibleReminder.id, hiddenReminder.id]);
+      mockBoardVisibleReminderIds = [visibleReminder.id, hiddenReminder.id];
+      const view = await render(<HomeScreen />);
+      await act(async () => {
+        mockSetSettingsState(makeSettings({ homeViewMode: 'list' }));
+      });
+
+      await fireEvent(view.getByLabelText(`${visibleReminder.title}の詳細を開く`), 'longPress');
+      expect(
+        view.getByRole('checkbox', { name: `${visibleReminder.title}を選択解除` }),
+      ).toBeOnTheScreen();
+      await fireEvent.press(view.getByRole('checkbox', { name: `${hiddenReminder.title}を選択` }));
+      await fireEvent.press(view.getByLabelText('2件を削除'));
+
+      await act(async () => {
+        alert.mock.lastCall?.[2]?.find((button) => button.style === 'destructive')?.onPress?.();
+      });
+      expect(mockDeleteReminders).toHaveBeenCalledWith([visibleReminder.id, hiddenReminder.id], {
+        deferCache: true,
+      });
+      expect(mockRemoveReminders).toHaveBeenCalledWith([visibleReminder.id, hiddenReminder.id]);
+      expect(mockRecordBubbleCompleted).not.toHaveBeenCalled();
+      expect(view.queryByRole('checkbox')).toBeNull();
     });
 
     it('finishes the burst wait when the bubble stops rendering mid-motion', async () => {
