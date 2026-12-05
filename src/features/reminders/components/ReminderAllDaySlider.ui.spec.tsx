@@ -12,11 +12,17 @@ jest.mock('react-native-reanimated', () => {
   return {
     __esModule: true,
     default: { View },
+    Easing: {
+      cubic: (value: number) => value,
+      out: (fn: (value: number) => number) => fn,
+    },
+    useReducedMotion: () => false,
     useSharedValue: (value: unknown) => React.useRef({ value }).current,
     useAnimatedStyle: (callback: () => unknown) => callback(),
     cancelAnimation: jest.fn(),
     runOnJS: (callback: unknown) => callback,
     withSpring: jest.fn((value: number) => value),
+    withTiming: jest.fn((value: number) => value),
   };
 });
 

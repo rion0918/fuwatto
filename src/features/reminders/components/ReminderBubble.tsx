@@ -18,7 +18,6 @@ import Animated, {
   withDelay,
   withRepeat,
   withSpring,
-  withSequence,
   withTiming,
 } from 'react-native-reanimated';
 
@@ -56,6 +55,7 @@ type ReminderBubbleProps = {
   density?: ReminderBubbleDensity;
   style?: ViewStyle;
   isSelected?: boolean;
+  isRecentlyAdded?: boolean;
   selectionMode?: boolean;
   isMultiSelected?: boolean;
   deleteMotionPhase?: BubbleDeleteMotionPhase;
@@ -76,6 +76,11 @@ const REMINDER_BUBBLE_SELECTION_SPRING = {
   mass: 0.9,
   overshootClamping: true,
 } as const;
+const REMINDER_BUBBLE_NEW_ENTRY_SPRING = {
+  damping: 16,
+  stiffness: 200,
+  mass: 0.85,
+} as const;
 
 export const ReminderBubble = memo(function ReminderBubble({
   reminder,
@@ -88,6 +93,7 @@ export const ReminderBubble = memo(function ReminderBubble({
   density = 'spacious',
   style,
   isSelected,
+  isRecentlyAdded = false,
   selectionMode,
   isMultiSelected,
   deleteMotionPhase,
@@ -121,8 +127,12 @@ export const ReminderBubble = memo(function ReminderBubble({
     () => makeReminderBubbleIdleMotionConfig(reminder.id, index),
     [index, reminder.id],
   );
-  const entryProgress = useSharedValue(0);
-  const birthProgress = useSharedValue(0);
+  const shouldAnimateNewBubble = Boolean(isRecentlyAdded) && !reduceMotion;
+  const hasPlayedNewBubbleEntranceRef = useRef(false);
+  const [showNewBubbleHalo, setShowNewBubbleHalo] = useState(shouldAnimateNewBubble);
+  const entryOpacity = useSharedValue(shouldAnimateNewBubble ? 0 : 1);
+  const entryScaleProgress = useSharedValue(shouldAnimateNewBubble ? 0 : 1);
+  const haloProgress = useSharedValue(0);
   const idleProgress = useSharedValue(0);
   const pressProgress = useSharedValue(0);
   const motion = useReminderBubbleBurstMotion({
@@ -148,25 +158,44 @@ export const ReminderBubble = memo(function ReminderBubble({
   const selectionProgress = useSharedValue(0);
 
   useEffect(() => {
-    entryProgress.value = 0;
-    birthProgress.value = 0;
-    entryProgress.value = withTiming(1, {
-      duration: reduceMotion ? 1 : 360,
+    if (reduceMotion) {
+      cancelAnimation(entryOpacity);
+      cancelAnimation(entryScaleProgress);
+      cancelAnimation(haloProgress);
+      entryOpacity.value = 1;
+      entryScaleProgress.value = 1;
+      haloProgress.value = 0;
+      setShowNewBubbleHalo(false);
+      return;
+    }
+
+    if (!isRecentlyAdded || hasPlayedNewBubbleEntranceRef.current) {
+      return;
+    }
+
+    hasPlayedNewBubbleEntranceRef.current = true;
+    setShowNewBubbleHalo(true);
+    entryOpacity.value = 0;
+    entryScaleProgress.value = 0;
+    haloProgress.value = 0;
+    entryOpacity.value = withTiming(1, {
+      duration: 220,
       easing: Easing.out(Easing.cubic),
     });
-    birthProgress.value = reduceMotion
-      ? 0
-      : withSequence(
-          withTiming(1, {
-            duration: 260,
-            easing: Easing.out(Easing.cubic),
-          }),
-          withTiming(0, {
-            duration: 180,
-            easing: Easing.inOut(Easing.cubic),
-          }),
-        );
-  }, [birthProgress, entryProgress, reduceMotion]);
+    entryScaleProgress.value = withSpring(1, REMINDER_BUBBLE_NEW_ENTRY_SPRING);
+    haloProgress.value = withTiming(1, {
+      duration: 620,
+      easing: Easing.out(Easing.cubic),
+    });
+  }, [entryOpacity, entryScaleProgress, haloProgress, isRecentlyAdded, reduceMotion]);
+
+  useEffect(() => {
+    return () => {
+      cancelAnimation(entryOpacity);
+      cancelAnimation(entryScaleProgress);
+      cancelAnimation(haloProgress);
+    };
+  }, [entryOpacity, entryScaleProgress, haloProgress]);
 
   useEffect(() => {
     cancelAnimation(idleProgress);
@@ -239,11 +268,12 @@ export const ReminderBubble = memo(function ReminderBubble({
 
   const bubbleAnimatedStyle = useAnimatedStyle(() => {
     const idleWeight = deleteMotionPhase ? 0 : 1;
-    const entryScale = 0.98 + entryProgress.value * 0.02 + birthProgress.value * 0.01;
+    const entryScale = 0.86 + entryScaleProgress.value * 0.14;
+    const entryTranslateY = (1 - entryScaleProgress.value) * 10;
     const pressScale = 1 - pressProgress.value * (1 - REMINDER_BUBBLE_PRESS_SCALE);
 
     return {
-      opacity: entryProgress.value,
+      opacity: entryOpacity.value,
       transform: [
         {
           translateX:
@@ -251,7 +281,7 @@ export const ReminderBubble = memo(function ReminderBubble({
         },
         {
           translateY:
-            (1 - entryProgress.value) * 8 +
+            entryTranslateY +
             Math.cos(idleProgress.value * Math.PI * 2) * idleMotion.amplitudeY * idleWeight,
         },
         {
@@ -263,6 +293,11 @@ export const ReminderBubble = memo(function ReminderBubble({
       ],
     };
   });
+
+  const newBubbleHaloAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: Math.sin(haloProgress.value * Math.PI) * 0.55,
+    transform: [{ scale: 0.98 + haloProgress.value * 0.18 }],
+  }));
 
   const bubbleSurfaceAnimatedStyle = useAnimatedStyle(() => {
     if (reduceMotion) {
@@ -350,6 +385,20 @@ export const ReminderBubble = memo(function ReminderBubble({
         bubbleAnimatedStyle,
       ]}
     >
+      {showNewBubbleHalo && !deleteMotionPhase ? (
+        <Animated.View
+          testID="reminder-bubble-new-halo"
+          pointerEvents="none"
+          style={[
+            styles.newBubbleHalo,
+            {
+              borderRadius: radius + 4,
+              borderColor: color.border,
+            },
+            newBubbleHaloAnimatedStyle,
+          ]}
+        />
+      ) : null}
       <Animated.View
         ref={surfaceRef}
         collapsable={false}
@@ -484,6 +533,14 @@ const styles = StyleSheet.create({
     position: 'absolute',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  newBubbleHalo: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    bottom: -4,
+    left: -4,
+    borderWidth: 2,
   },
   selectionHighlight: {
     borderWidth: 3,

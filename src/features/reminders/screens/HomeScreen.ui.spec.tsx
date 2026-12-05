@@ -1,5 +1,6 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import {
+  AccessibilityInfo,
   Alert,
   AppState,
   BackHandler,
@@ -11,8 +12,10 @@ import {
 
 import type { Reminder, ReminderDepartureNotice } from '../domain/reminder';
 import { MAX_BUBBLE_FONT_SCALE } from '../utils/reminderBubbleVisuals';
+import { REMINDER_SAVE_FEEDBACK_PILL_DURATION_MS } from '../utils/reminderSaveFeedback';
 import { useReminderUiStore as mockUseReminderUiStore } from '../stores/reminderUiStore';
 import type { AppSettings, UpdateAppSettingsInput } from '../../settings/domain/appSettings';
+import { FREE_ACTIVE_REMINDER_LIMIT } from '../../purchases/domain/proAccess';
 
 const mockRouter = {
   push: jest.fn(),
@@ -45,7 +48,8 @@ let mockBoardOnDeleteMotionComplete: ((id: string, phase: string) => void) | nul
 let mockBoardVisibleReminderIds: string[] | null = null;
 let mockBoardDeleteMotion: { reminderId: string; phase: string } | null = null;
 let mockBoardFreezeLayout = false;
-let mockInputSheetOnSave: ((title: string) => Promise<void>) | null = null;
+let mockBoardRecentlyAddedIds: ReadonlySet<string> | undefined;
+let mockInputSheetOnSave: ((title: string) => Promise<unknown>) | null = null;
 let mockDetailSheetOnDelete: ((reminder: Reminder) => Promise<void>) | null = null;
 let mockDepartureNotices: ReminderDepartureNotice[] = [];
 let mockDepartureSheetVisible = false;
@@ -118,6 +122,11 @@ jest.mock('expo-haptics', () => ({
   NotificationFeedbackType: { Success: 'success' },
   notificationAsync: jest.fn(async () => {}),
   selectionAsync: jest.fn(async () => {}),
+}));
+
+jest.mock('react-native-reanimated', () => ({
+  ...jest.requireActual('react-native-reanimated/mock'),
+  useReducedMotion: () => true,
 }));
 
 jest.mock('expo-linear-gradient', () => {
@@ -268,12 +277,14 @@ jest.mock('../components/ReminderBubbleBoard', () => ({
     reminders,
     deleteMotion,
     freezeLayout,
+    recentlyAddedIds,
     onDeleteMotionComplete,
     onVisibleReminderIdsChange,
   }: {
     reminders: Reminder[];
     deleteMotion?: { reminderId: string; phase: string } | null;
     freezeLayout?: boolean;
+    recentlyAddedIds?: ReadonlySet<string>;
     onDeleteMotionComplete?: (id: string, phase: string) => void;
     onVisibleReminderIdsChange?: (ids: string[]) => void;
   }) => {
@@ -284,6 +295,7 @@ jest.mock('../components/ReminderBubbleBoard', () => ({
     mockBoardReminders = reminders;
     mockBoardDeleteMotion = deleteMotion ?? null;
     mockBoardFreezeLayout = Boolean(freezeLayout);
+    mockBoardRecentlyAddedIds = recentlyAddedIds;
     mockBoardOnDeleteMotionComplete = onDeleteMotionComplete ?? null;
     React.useEffect(() => {
       onVisibleReminderIdsChange?.(visibleIdsKey ? visibleIdsKey.split('\n') : []);
@@ -350,6 +362,7 @@ describe('HomeScreen first-run raise-to-speak onboarding', () => {
     mockBoardVisibleReminderIds = null;
     mockBoardDeleteMotion = null;
     mockBoardFreezeLayout = false;
+    mockBoardRecentlyAddedIds = undefined;
     mockInputSheetOnSave = null;
     mockDetailSheetOnDelete = null;
     mockDepartureNotices = [];
@@ -1412,5 +1425,158 @@ describe('HomeScreen first-run raise-to-speak onboarding', () => {
     expect(Number(boardContainerStyle.paddingBottom ?? 0)).toBeGreaterThan(bottomBarTop);
     expect(Number(pastEntryStyle.minHeight ?? 0)).toBeGreaterThanOrEqual(44);
     expect(view.getByTestId('home-past-reminders-entry-container')).toBeOnTheScreen();
+  });
+
+  it('tracks recentlyAddedIds, returns showSuccessFeedback=true, and preserves ADR 0009 store-review timing on normal saves', async () => {
+    jest.useFakeTimers();
+    try {
+      mockSettingsState = makeSettings({ raiseToSpeakOnboardingCompleted: true });
+      mockCreateReminder.mockResolvedValueOnce({
+        reminder: {
+          id: 'rem-new-1',
+          title: '牛乳を買う',
+          allDay: false,
+          targetAt: '2035-05-13T10:00:00.000Z',
+          previousNotifyAt: '2035-05-12T20:00:00.000Z',
+          targetNotifyAt: '2035-05-13T10:00:00.000Z',
+          expiresAt: '2035-05-13T10:00:00.000Z',
+          previousNotificationId: null,
+          targetNotificationId: null,
+          status: 'active',
+          createdAt: '',
+          updatedAt: '',
+        },
+        notification: { status: 'scheduled' },
+      });
+
+      await render(<HomeScreen />);
+      await act(async () => {
+        mockUseReminderUiStore.getState().openQuickAdd('18:00');
+      });
+
+      let outcome: unknown;
+      await act(async () => {
+        outcome = await mockInputSheetOnSave?.('牛乳を買う');
+      });
+
+      expect(outcome).toEqual({ showSuccessFeedback: true });
+      expect(mockBoardRecentlyAddedIds?.has('rem-new-1')).toBe(true);
+      expect(mockRecordQuickAddCompleted).not.toHaveBeenCalled();
+
+      await act(async () => {
+        mockUseReminderUiStore.getState().closeQuickAdd();
+      });
+      expect(mockRecordQuickAddCompleted).toHaveBeenCalledTimes(1);
+      expect(mockRecordQuickAddCompleted).toHaveBeenCalledWith(1, { eligibleToPrompt: true });
+      expect(mockBoardRecentlyAddedIds?.has('rem-new-1')).toBe(true);
+
+      await act(async () => {
+        jest.advanceTimersByTime(1200);
+      });
+      expect(mockBoardRecentlyAddedIds?.size).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it.each(['scheduled', 'partial'] as const)(
+    'closes quick add at the free limit after a %s notification result',
+    async (notificationStatus) => {
+      jest.useFakeTimers();
+      try {
+        const announce = jest
+          .spyOn(AccessibilityInfo, 'announceForAccessibility')
+          .mockImplementation(() => {});
+        const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+        mockSettingsState = makeSettings({ raiseToSpeakOnboardingCompleted: true });
+        mockReminders = Array.from({ length: FREE_ACTIVE_REMINDER_LIMIT - 1 }, (_, index) => ({
+          id: `existing-${index}`,
+          title: '既存のリマインダー',
+          allDay: false,
+          targetAt: '2035-05-13T10:00:00.000Z',
+          previousNotifyAt: '2035-05-12T20:00:00.000Z',
+          targetNotifyAt: '2035-05-13T10:00:00.000Z',
+          expiresAt: '2035-05-13T10:00:00.000Z',
+          previousNotificationId: null,
+          targetNotificationId: null,
+          status: 'active',
+          createdAt: '',
+          updatedAt: '',
+        }));
+        mockCreateReminder.mockResolvedValueOnce({ notification: { status: notificationStatus } });
+        const view = await render(<HomeScreen />);
+
+        await fireEvent.press(view.getByLabelText('リマインダーを追加'));
+        expect(view.getByTestId('quick-add-open')).toBeOnTheScreen();
+        expect(mockRecordQuickAddCompleted).not.toHaveBeenCalled();
+
+        await act(async () => {
+          await mockInputSheetOnSave?.('牛乳を買う');
+        });
+
+        expect(view.queryByTestId('quick-add-open')).toBeNull();
+        expect(mockRecordQuickAddCompleted).toHaveBeenCalledTimes(1);
+        expect(mockRecordQuickAddCompleted).toHaveBeenCalledWith(1, {
+          eligibleToPrompt: notificationStatus === 'scheduled',
+        });
+        if (notificationStatus === 'partial') {
+          expect(alert).toHaveBeenCalledTimes(1);
+          expect(view.queryByTestId('reminder-save-feedback-pill')).toBeNull();
+          expect(announce).not.toHaveBeenCalled();
+          return;
+        }
+
+        expect(alert).not.toHaveBeenCalled();
+        expect(view.getByTestId('reminder-save-feedback-pill')).toBeOnTheScreen();
+        expect(announce).toHaveBeenCalledTimes(1);
+        expect(announce).toHaveBeenCalledWith('追加しました');
+        await act(async () => {
+          jest.advanceTimersByTime(REMINDER_SAVE_FEEDBACK_PILL_DURATION_MS - 1);
+        });
+        expect(view.getByTestId('reminder-save-feedback-pill')).toBeOnTheScreen();
+        await act(async () => {
+          jest.advanceTimersByTime(1);
+        });
+        expect(view.queryByTestId('reminder-save-feedback-pill')).toBeNull();
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
+  it('returns showSuccessFeedback=false and omits recentlyAddedIds when a notification-warning alert is shown', async () => {
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    mockSettingsState = makeSettings({ raiseToSpeakOnboardingCompleted: true });
+    mockCreateReminder.mockResolvedValueOnce({
+      reminder: {
+        id: 'rem-warn-1',
+        title: '通知なし予定',
+        allDay: false,
+        targetAt: '2035-05-13T10:00:00.000Z',
+        previousNotifyAt: '2035-05-12T20:00:00.000Z',
+        targetNotifyAt: '2035-05-13T10:00:00.000Z',
+        expiresAt: '2035-05-13T10:00:00.000Z',
+        previousNotificationId: null,
+        targetNotificationId: null,
+        status: 'active',
+        createdAt: '',
+        updatedAt: '',
+      },
+      notification: { status: 'partial' },
+    });
+
+    await render(<HomeScreen />);
+    await act(async () => {
+      mockUseReminderUiStore.getState().openQuickAdd('18:00');
+    });
+
+    let outcome: unknown;
+    await act(async () => {
+      outcome = await mockInputSheetOnSave?.('通知なし予定');
+    });
+
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+    expect(outcome).toEqual({ showSuccessFeedback: false });
+    expect(mockBoardRecentlyAddedIds?.has('rem-warn-1')).toBe(false);
   });
 });

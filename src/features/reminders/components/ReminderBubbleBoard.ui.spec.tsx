@@ -19,17 +19,20 @@ jest.mock('./ReminderBubble', () => {
       width,
       height,
       style,
+      isRecentlyAdded,
     }: {
       reminder: Reminder;
       currentDate: Date;
       width: number;
       height: number;
       style: Pick<ViewStyle, 'left' | 'top'>;
+      isRecentlyAdded?: boolean;
     }) =>
       React.createElement(
         Text,
         {
           accessibilityLabel: `bubble-${reminder.id}`,
+          accessibilityHint: isRecentlyAdded ? 'recently-added' : undefined,
           style: [style, { width, height }],
         },
         `${reminder.title}|${formatReminderBubbleDateTime(reminder.targetAt, currentDate)}`,
@@ -414,5 +417,25 @@ describe('ReminderBubbleBoard', () => {
       }
       expect(view.queryByLabelText(/ほか.*件のリマインダー/)).not.toBeOnTheScreen();
     }
+  });
+
+  it('marks only bubbles in recentlyAddedIds as recently added', async () => {
+    const reminders = [
+      makeReminder({ id: 'existing-1', title: '既存' }),
+      makeReminder({ id: 'new-1', title: '新規' }),
+    ];
+    const view = await render(
+      <ReminderBubbleBoard
+        reminders={reminders}
+        recentlyAddedIds={new Set(['new-1'])}
+        verticalLayoutMode="homeTimeline"
+      />,
+    );
+    await fireEvent(view.getByTestId('reminder-bubble-board'), 'layout', {
+      nativeEvent: { layout: { width: 350, height: 534 } },
+    });
+
+    expect(view.getByLabelText('bubble-existing-1').props.accessibilityHint).toBeUndefined();
+    expect(view.getByLabelText('bubble-new-1').props.accessibilityHint).toBe('recently-added');
   });
 });
