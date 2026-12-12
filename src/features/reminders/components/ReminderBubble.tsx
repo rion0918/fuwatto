@@ -478,36 +478,28 @@ export const ReminderBubble = memo(function ReminderBubble({
           >
             {reminder.title}
           </Text>
-          <View
+          <Text
+            adjustsFontSizeToFit={dateLabel.length >= 11}
+            ellipsizeMode={typography.timeEllipsizeMode}
+            lineBreakStrategyIOS="push-out"
+            maxFontSizeMultiplier={
+              dateLabel.length >= 11 ? 1.05 : typography.timeMaxFontSizeMultiplier
+            }
+            minimumFontScale={dateLabel.length >= 11 ? 0.82 : 1}
+            numberOfLines={typography.timeLineCount}
+            textBreakStrategy="balanced"
             style={[
-              styles.timePill,
-              dateLabel.length >= 11 ? styles.timePillCompact : null,
-              density === 'compact' ? styles.timePillCompactDensity : null,
-              { marginTop: typography.timeMarginTop },
+              styles.time,
+              {
+                color: color.accent,
+                fontSize: dateLabel.length >= 11 ? 10.5 : typography.timeFontSize,
+                lineHeight: (dateLabel.length >= 11 ? 10.5 : typography.timeFontSize) + 4,
+                marginTop: typography.timeMarginTop,
+              },
             ]}
           >
-            <Text
-              adjustsFontSizeToFit={dateLabel.length >= 11}
-              ellipsizeMode={typography.timeEllipsizeMode}
-              lineBreakStrategyIOS="push-out"
-              maxFontSizeMultiplier={
-                dateLabel.length >= 11 ? 1.05 : typography.timeMaxFontSizeMultiplier
-              }
-              minimumFontScale={dateLabel.length >= 11 ? 0.82 : 1}
-              numberOfLines={typography.timeLineCount}
-              textBreakStrategy="balanced"
-              style={[
-                styles.time,
-                {
-                  color: color.accent,
-                  fontSize: dateLabel.length >= 11 ? 10.5 : typography.timeFontSize,
-                  lineHeight: (dateLabel.length >= 11 ? 10.5 : typography.timeFontSize) + 4,
-                },
-              ]}
-            >
-              {dateLabel}
-            </Text>
-          </View>
+            {dateLabel}
+          </Text>
         </View>
       </Animated.View>
       {selectionMode && !deleteMotionPhase ? (
@@ -721,23 +713,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontWeight: '700',
     includeFontPadding: false,
-  },
-  timePill: {
-    maxWidth: '100%',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.78)',
-    borderWidth: 0.75,
-    borderColor: 'rgba(255,255,255,0.92)',
-  },
-  timePillCompact: {
-    paddingHorizontal: 4,
-  },
-  timePillCompactDensity: {
-    paddingHorizontal: 0,
-    borderWidth: 0,
-    backgroundColor: 'transparent',
   },
   time: {
     maxWidth: '100%',
