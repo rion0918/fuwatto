@@ -31,10 +31,10 @@ export const palette = {
 };
 
 export const addButtonVisualTokens = {
-  gradientFrom: '#F8FBFF',
-  gradientTo: '#D8E8F7',
-  border: 'rgba(255,255,255,0.96)',
-  text: '#263151',
+  gradientFrom: '#33426B',
+  gradientTo: '#263151',
+  border: 'rgba(255,255,255,0.28)',
+  text: '#FFFFFF',
 } as const;
 
 export const appThemes: Record<

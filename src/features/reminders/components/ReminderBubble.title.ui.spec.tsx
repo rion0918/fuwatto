@@ -1,7 +1,9 @@
 import { fireEvent, render, within } from '@testing-library/react-native';
 import type { ComponentProps, ReactNode } from 'react';
+import { View } from 'react-native';
 
 import type { Reminder } from '../domain/reminder';
+import { resolveReminderBubbleDensity } from '../utils/reminderBubbleVisuals';
 import { ReminderBubble } from './ReminderBubble';
 import { ReminderDetailSheet } from './ReminderDetailSheet';
 
@@ -139,9 +141,52 @@ test('compact density keeps font scale cap, minimum readable font size, and sing
   expect(bubbleTitle.props.adjustsFontSizeToFit).toBe(false);
   expect(bubbleTitle.props.numberOfLines).toBe(2);
   expect(bubbleTitle.props.ellipsizeMode).toBe('tail');
-  expect(bubbleTitle).toHaveStyle({ fontSize: 18, lineHeight: 22 });
+  expect(bubbleTitle).toHaveStyle({ fontSize: 18, lineHeight: 24, includeFontPadding: false });
   expect(bubbleTime.props.maxFontSizeMultiplier).toBe(1.2);
   expect(bubbleTime.props.numberOfLines).toBe(1);
   expect(bubbleTime.props.ellipsizeMode).toBe('tail');
-  expect(bubbleTime).toHaveStyle({ fontSize: 12, marginTop: 4 });
+  expect(bubbleTime).toHaveStyle({
+    fontSize: 12,
+    fontWeight: '700',
+    includeFontPadding: false,
+  });
+});
+
+test('seven short compact bubbles keep today time readable without a white pill border', async () => {
+  const density = resolveReminderBubbleDensity(7);
+  expect(density).toBe('compact');
+
+  const reminders = Array.from({ length: 7 }, (_, index) => ({
+    ...makeReminder('予定'),
+    id: `short-${index}`,
+  }));
+  const view = await render(
+    <View>
+      {reminders.map((reminder, index) => (
+        <ReminderBubble
+          key={reminder.id}
+          reminder={reminder}
+          index={index}
+          size={90}
+          width={90}
+          height={90}
+          currentDate={new Date(2030, 4, 12, 10)}
+          compactDateLabel
+          density={density}
+          onPress={jest.fn()}
+        />
+      ))}
+    </View>,
+  );
+
+  const bubbleTimes = view.getAllByText('今日 12:00');
+  expect(bubbleTimes).toHaveLength(7);
+
+  for (const bubbleTime of bubbleTimes) {
+    expect(bubbleTime.parent).toHaveStyle({
+      paddingHorizontal: 0,
+      borderWidth: 0,
+      backgroundColor: 'transparent',
+    });
+  }
 });

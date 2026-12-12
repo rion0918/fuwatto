@@ -113,13 +113,13 @@ test('home uses a full-bleed bubble board with a translucent floating bottom bar
   assertSourceIncludes(source, [
     /<AppScreen theme=\{settings\?\.theme \?\? 'lavender'\} horizontalPadding=\{0\}>/,
     /<Pressable\s+cssInterop=\{false\}\s+accessibilityRole="button"\s+accessibilityLabel="リマインダーを追加"/,
-    /const HOME_ADD_BUTTON_SIZE = 58;/,
-    /const HOME_BOTTOM_CONTROLS_OFFSET = 12;/,
-    /const HOME_BUBBLE_CONTROLS_GAP = 8;/,
+    /const HOME_ADD_BUTTON_SIZE = 60;/,
+    /const HOME_BOTTOM_CONTROLS_OFFSET = 14;/,
+    /const HOME_BUBBLE_CONTROLS_GAP = 14;/,
     /const HOME_BUBBLE_BOARD_BOTTOM_RESERVE =\s*HOME_ADD_BUTTON_SIZE \+ HOME_BOTTOM_CONTROLS_OFFSET \+ HOME_BUBBLE_CONTROLS_GAP;/,
     /pointerEvents="box-none"/,
     /bubbleBoardContainer: \{[\s\S]*paddingBottom: HOME_BUBBLE_BOARD_BOTTOM_RESERVE/,
-    /dueLegend: \{[\s\S]*backgroundColor: 'rgba\(255,255,255,0\.78\)'/,
+    /dueLegend: \{[\s\S]*backgroundColor: 'rgba\(255,255,255,0\.92\)'/,
   ]);
 });
 
@@ -180,9 +180,9 @@ test('home presents the next reminder as a slim one-line pill that opens its det
     excludes: [/<ImageBackground/, /完璧！/, /忘れたくないことはありません/, /name="time-outline"/],
   });
   assertSourceIncludes(nextReminderStyles, [
-    /nextReminderPill: \{[\s\S]*minHeight: 44,[\s\S]*overflow: 'hidden',[\s\S]*flexDirection: 'row',[\s\S]*borderRadius: 22,[\s\S]*borderWidth: 1/,
-    /nextReminderTitle: \{[\s\S]*flex: 1,[\s\S]*minWidth: 0,[\s\S]*fontSize: 14/,
-    /nextReminderDateTime: \{[\s\S]*flexShrink: 1,[\s\S]*maxWidth: '45%',[\s\S]*fontSize: 12,[\s\S]*fontVariant: \['tabular-nums'\]/,
+    /nextReminderPill: \{[\s\S]*minHeight: 48,[\s\S]*overflow: 'hidden',[\s\S]*flexDirection: 'row',[\s\S]*borderRadius: 24,[\s\S]*borderWidth: 1/,
+    /nextReminderTitle: \{[\s\S]*flex: 1,[\s\S]*minWidth: 0,[\s\S]*fontSize: 15/,
+    /nextReminderDateTime: \{[\s\S]*color: palette\.ink,[\s\S]*fontSize: 13,[\s\S]*fontWeight: '700',[\s\S]*fontVariant: \['tabular-nums'\]/,
     /nextReminderPillPressed: \{[\s\S]*opacity: 0\.88,[\s\S]*transform: \[\{ scale: 0\.99 \}\]/,
   ]);
 });

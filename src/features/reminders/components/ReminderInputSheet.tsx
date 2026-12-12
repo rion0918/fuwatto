@@ -1102,7 +1102,11 @@ export function ReminderInputSheet({
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <ReminderSaveFeedbackPill visible={saveFeedback.visible} feedbackKey={saveFeedback.key} />
+          <ReminderSaveFeedbackPill
+            visible={saveFeedback.visible}
+            feedbackKey={saveFeedback.key}
+            placement="inline"
+          />
           <View style={styles.inputHeader}>
             <ImeSafeReminderTitleInput
               ref={titleInputRef}
@@ -1433,16 +1437,17 @@ const styles = StyleSheet.create({
     lineHeight: 19,
   },
   saveButton: {
-    flex: 0.62,
-    minHeight: 52,
+    flexShrink: 0,
+    minWidth: 114,
+    minHeight: 54,
     borderRadius: 16,
-    paddingHorizontal: 12,
+    paddingHorizontal: 16,
   },
   actionRow: {
-    minHeight: 52,
+    minHeight: 54,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
     marginTop: 12,
   },
   modalOverlay: {

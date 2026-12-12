@@ -77,9 +77,8 @@ describe('ReminderScheduleEditorModal', () => {
     );
 
     expect(view.getByLabelText('日時変更を完了')).toHaveStyle({
-      backgroundColor: palette.lavenderDeep,
-      minHeight: 48,
-      minWidth: 84,
+      backgroundColor: palette.ink,
+      minHeight: 54,
     });
   });
 

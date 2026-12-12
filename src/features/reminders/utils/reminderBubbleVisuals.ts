@@ -76,16 +76,17 @@ export function getReminderBubbleDimensions(
           ? 124
           : 140;
   const titleFontSize = bucket === 'short' ? 20 : bucket === 'medium' ? 18 : 16;
-  const titleLineHeight = titleFontSize + 4;
+  const titleLineHeight = titleFontSize + 6;
   // 実描画は short が 1 行、medium/long/veryLong は 2 行省略（tail）なので過大見積りしない。
   const renderedTitleLineCount = bucket === 'short' ? 1 : 2;
   const effectiveFontScale = clamp(fontScale, 1, MAX_BUBBLE_FONT_SCALE);
   const measuredTextHeight =
     measuredTitleHeight ?? titleLineHeight * renderedTitleLineCount * effectiveFontScale;
-  const paddingReserve = isCompact ? 28 : 36;
-  const timeMarginTop = isCompact ? 4 : 6;
+  const paddingReserve = isCompact ? 24 : 35;
+  const timeMarginTop = isCompact ? 4 : 7;
+  const timeReserve = isCompact ? 20 : 22;
   const contentHeight =
-    measuredTextHeight + paddingReserve + timeMarginTop + 20 * effectiveFontScale;
+    measuredTextHeight + paddingReserve + timeMarginTop + timeReserve * effectiveFontScale;
   const edgeClearance = clamp(Math.min(boardWidth, boardHeight) * 0.025, 8, 12);
   const minBubbleSize = isCompact ? 84 : 88;
   const height = Math.round(
@@ -146,7 +147,7 @@ export function getReminderBubbleTypography(
   return {
     titleFontSize: Math.round(titleFontSize),
     titleLineCount,
-    titleLineHeight: titleFontSize + 4,
+    titleLineHeight: titleFontSize + 6,
     titleMinFontScale: 1,
     titleMaxFontSizeMultiplier: MAX_BUBBLE_FONT_SCALE,
     titleAdjustsFontSizeToFit: false,
@@ -155,7 +156,7 @@ export function getReminderBubbleTypography(
     timeLineCount: 1,
     timeMaxFontSizeMultiplier: MAX_BUBBLE_FONT_SCALE,
     timeEllipsizeMode: 'tail',
-    timeMarginTop: isCompact ? 4 : 6,
+    timeMarginTop: isCompact ? 4 : 7,
     bubblePadding: Math.round(baseBubblePadding),
   };
 }

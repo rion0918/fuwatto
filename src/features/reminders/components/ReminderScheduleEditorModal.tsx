@@ -234,6 +234,7 @@ export function ReminderScheduleEditorModal({
                 ]}
               >
                 <View style={styles.actionBar}>
+                  <Text style={styles.sheetTitle}>日時を変更</Text>
                   <Pressable
                     cssInterop={false}
                     accessibilityRole="button"
@@ -249,24 +250,6 @@ export function ReminderScheduleEditorModal({
                     ]}
                   >
                     <Text style={styles.cancelActionText}>キャンセル</Text>
-                  </Pressable>
-
-                  <Pressable
-                    cssInterop={false}
-                    accessibilityRole="button"
-                    accessibilityLabel="日時変更を完了"
-                    accessibilityState={{ disabled: isSaveDisabled }}
-                    disabled={isSaveDisabled}
-                    hitSlop={6}
-                    onPress={() => onConfirm(draft)}
-                    style={({ pressed }) => [
-                      styles.actionButton,
-                      styles.completeActionButton,
-                      pressed && !isSaveDisabled ? styles.actionButtonPressed : null,
-                      isSaveDisabled ? styles.actionButtonDisabled : null,
-                    ]}
-                  >
-                    <Text style={styles.completeActionText}>{isSaving ? '保存中…' : '完了'}</Text>
                   </Pressable>
                 </View>
 
@@ -288,6 +271,10 @@ export function ReminderScheduleEditorModal({
                       pressed ? styles.scheduleValuePressed : null,
                     ]}
                   >
+                    <View style={styles.scheduleFieldMeta}>
+                      <Ionicons name="calendar-outline" size={18} color={palette.lavenderDeep} />
+                      <Text style={styles.scheduleFieldTag}>日付</Text>
+                    </View>
                     <Text
                       adjustsFontSizeToFit
                       minimumFontScale={0.82}
@@ -296,9 +283,8 @@ export function ReminderScheduleEditorModal({
                     >
                       {formatReminderDetailDate(datePickerValue)}
                     </Text>
+                    <Ionicons name="chevron-forward" size={18} color={palette.inkSecondary} />
                   </Pressable>
-
-                  {!draft.allDay ? <View style={styles.scheduleDivider} /> : null}
 
                   {!draft.allDay ? (
                     <Pressable
@@ -316,9 +302,14 @@ export function ReminderScheduleEditorModal({
                         pressed ? styles.scheduleValuePressed : null,
                       ]}
                     >
+                      <View style={styles.scheduleFieldMeta}>
+                        <Ionicons name="time-outline" size={18} color={palette.lavenderDeep} />
+                        <Text style={styles.scheduleFieldTag}>時刻</Text>
+                      </View>
                       <Text numberOfLines={1} style={styles.scheduleTimeValue}>
                         {formatReminderDetailTime(timePickerValue)}
                       </Text>
+                      <Ionicons name="chevron-forward" size={18} color={palette.inkSecondary} />
                     </Pressable>
                   ) : null}
 
@@ -393,6 +384,23 @@ export function ReminderScheduleEditorModal({
                     {previousNoticeText}
                   </Text>
                 </View>
+
+                <Pressable
+                  cssInterop={false}
+                  accessibilityRole="button"
+                  accessibilityLabel="日時変更を完了"
+                  accessibilityState={{ disabled: isSaveDisabled }}
+                  disabled={isSaveDisabled}
+                  hitSlop={6}
+                  onPress={() => onConfirm(draft)}
+                  style={({ pressed }) => [
+                    styles.completeActionButton,
+                    pressed && !isSaveDisabled ? styles.actionButtonPressed : null,
+                    isSaveDisabled ? styles.actionButtonDisabled : null,
+                  ]}
+                >
+                  <Text style={styles.completeActionText}>{isSaving ? '保存中…' : '完了'}</Text>
+                </Pressable>
               </ScrollView>
             </View>
           </View>
@@ -435,10 +443,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   actionBar: {
-    minHeight: 52,
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingLeft: 4,
+  },
+  sheetTitle: {
+    color: palette.ink,
+    fontSize: 18,
+    lineHeight: 24,
+    fontWeight: '700',
   },
   actionButton: {
     minWidth: 84,
@@ -449,11 +464,18 @@ const styles = StyleSheet.create({
     borderRadius: 16,
   },
   completeActionButton: {
-    backgroundColor: palette.lavenderDeep,
+    marginTop: 14,
+    width: '100%',
+    minHeight: 54,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+    borderRadius: 16,
+    backgroundColor: palette.ink,
   },
   actionButtonPressed: {
-    opacity: 0.68,
-    transform: [{ scale: 0.96 }],
+    opacity: 0.78,
+    transform: [{ scale: 0.98 }],
   },
   actionButtonDisabled: {
     opacity: 0.42,
@@ -465,72 +487,93 @@ const styles = StyleSheet.create({
   },
   completeActionText: {
     color: palette.white,
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
   },
   scheduleSurface: {
-    marginTop: 10,
+    marginTop: 8,
     padding: 14,
+    gap: 10,
     borderWidth: 1,
     borderColor: palette.line,
     borderRadius: 24,
     backgroundColor: palette.cloud,
   },
   editorSliderSpacing: {
-    marginTop: 12,
+    marginTop: 2,
   },
   scheduleLabel: {
-    paddingHorizontal: 8,
-    paddingTop: 2,
-    paddingBottom: 6,
+    paddingHorizontal: 4,
     color: palette.inkSecondary,
     fontSize: 13,
     lineHeight: 18,
     fontWeight: '600',
   },
-  scheduleDateButton: {
-    minHeight: 52,
+  scheduleFieldMeta: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 12,
+    gap: 6,
+    flexShrink: 0,
+  },
+  scheduleFieldTag: {
+    color: palette.inkSecondary,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '700',
+  },
+  scheduleDateButton: {
+    minHeight: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 14,
     borderRadius: 16,
+    borderWidth: 1,
+    borderColor: palette.line,
+    backgroundColor: palette.white,
   },
   scheduleTimeButton: {
     minHeight: 68,
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 12,
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 14,
     borderRadius: 16,
+    borderWidth: 1,
+    borderColor: palette.line,
+    backgroundColor: palette.white,
   },
   scheduleValueActive: {
+    borderColor: palette.lavenderDeep,
     backgroundColor: palette.lavender,
   },
   scheduleValuePressed: {
-    opacity: 0.76,
+    opacity: 0.78,
     transform: [{ scale: 0.98 }],
   },
   scheduleValueDisabled: {
     opacity: 0.5,
   },
   scheduleDateValue: {
+    flex: 1,
+    minWidth: 0,
     color: palette.ink,
-    fontSize: 18,
-    lineHeight: 24,
+    fontSize: 17,
+    lineHeight: 23,
     fontWeight: '700',
-    textAlign: 'center',
+    textAlign: 'right',
   },
   scheduleTimeValue: {
+    flex: 1,
+    minWidth: 0,
     color: palette.ink,
-    fontSize: 40,
-    lineHeight: 48,
+    fontSize: 32,
+    lineHeight: 38,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
-    textAlign: 'center',
-  },
-  scheduleDivider: {
-    height: 1,
-    marginHorizontal: 12,
-    backgroundColor: palette.line,
+    textAlign: 'right',
   },
   pickerSurface: {
     marginTop: 10,

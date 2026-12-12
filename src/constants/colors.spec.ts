@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { appThemes } from './colors';
+import { addButtonVisualTokens, appThemes, palette } from './colors';
 
 test('app themes map reminder moods to calm backgrounds and readable accents', () => {
   assert.deepEqual(appThemes.sky, {
@@ -25,4 +25,9 @@ test('app themes map reminder moods to calm backgrounds and readable accents', (
     accentSoft: '#D8F5EA',
     secondary: '#E8E3FF',
   });
+});
+
+test('home add button uses high-contrast ink primary CTA tokens with white icon', () => {
+  assert.equal(addButtonVisualTokens.text, palette.white);
+  assert.equal(addButtonVisualTokens.gradientTo, palette.ink);
 });

@@ -37,6 +37,22 @@ test('reminder detail sheet sizes to content and keeps delete action reachable',
   });
 });
 
+test('target schedule edit hint constrains its width and lets the label shrink', () => {
+  const hintStyleIndex = source.indexOf('targetTimeHint: {');
+  const hintTextStyleIndex = source.indexOf('targetTimeHintText: {', hintStyleIndex);
+  const scheduleDividerStyleIndex = source.indexOf('scheduleDivider: {', hintTextStyleIndex);
+
+  assert.notEqual(hintStyleIndex, -1);
+  assert.notEqual(hintTextStyleIndex, -1);
+  assert.notEqual(scheduleDividerStyleIndex, -1);
+
+  const hintStyle = source.slice(hintStyleIndex, hintTextStyleIndex);
+  const hintTextStyle = source.slice(hintTextStyleIndex, scheduleDividerStyleIndex);
+
+  assertSourceContract(hintStyle, { includes: [/maxWidth:\s*'100%'/] });
+  assertSourceContract(hintTextStyle, { includes: [/minWidth:\s*0/, /flexShrink:\s*1/] });
+});
+
 test('reminder detail sheet presents the editable target and hides an elapsed previous notification', () => {
   const targetLabelIndex = source.indexOf('予定日時');
   const previousLabelIndex = source.indexOf('前日のお知らせ');
@@ -119,6 +135,7 @@ test('reminder detail sheet edits and saves the title when its field loses focus
       /onUpdateTitle: \(reminder: Reminder, title: string\) => Promise<Reminder>;/,
       /isTitleEditing \? \(/,
       /accessibilityLabel="タイトルを編集"/,
+      /name="pencil-outline"/,
       /accessibilityLabel="リマインダーのタイトル"/,
       /initialValue=\{draftTitleRef\.current\}/,
       /onTextChange=\{handleTitleTextChange\}/,

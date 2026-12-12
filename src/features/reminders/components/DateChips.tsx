@@ -60,14 +60,16 @@ export function DateChips({
               accessibilityState={{ selected: active }}
               onPress={() => onChange(chip.value)}
               className={`min-h-[48px] min-w-0 flex-1 flex-row items-center justify-center gap-[4px] rounded-[14px] border ${
-                active ? 'border-app-sky-deep bg-app-sky-deep' : 'border-app-line bg-app-white'
+                active
+                  ? 'border-app-lavender-deep bg-app-lavender-deep'
+                  : 'border-app-line bg-app-white'
               }`}
               style={({ pressed }) => [pressed ? styles.pressedChip : null]}
             >
               <Text
-                className={`text-[14px] font-semibold ${
-                  active ? 'text-app-white' : 'text-app-ink'
-                }`}
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.2}
+                className={`text-[14px] font-bold ${active ? 'text-app-white' : 'text-app-ink'}`}
               >
                 {chip.label}
               </Text>
@@ -84,14 +86,16 @@ export function DateChips({
             )
           }
           className={`min-h-[48px] min-w-0 flex-1 flex-row items-center justify-center gap-[4px] rounded-[14px] border ${
-            weekendActive ? 'border-app-sky-deep bg-app-sky-deep' : 'border-app-line bg-app-white'
+            weekendActive
+              ? 'border-app-lavender-deep bg-app-lavender-deep'
+              : 'border-app-line bg-app-white'
           }`}
           style={({ pressed }) => [pressed ? styles.pressedChip : null]}
         >
           <Text
-            className={`text-[14px] font-semibold ${
-              weekendActive ? 'text-app-white' : 'text-app-ink'
-            }`}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.2}
+            className={`text-[14px] font-bold ${weekendActive ? 'text-app-white' : 'text-app-ink'}`}
           >
             {weekendChip.label}
           </Text>
@@ -102,7 +106,9 @@ export function DateChips({
           accessibilityState={{ selected: customActive }}
           onPress={onSelectCustomDate}
           className={`min-h-[48px] min-w-0 flex-row items-center justify-center gap-[4px] rounded-[14px] border px-[8px] ${
-            customActive ? 'border-app-sky-deep bg-app-sky-deep' : 'border-app-line bg-app-white'
+            customActive
+              ? 'border-app-lavender-deep bg-app-lavender-deep'
+              : 'border-app-line bg-app-white'
           }`}
           style={({ pressed }) => [styles.selectChip, pressed ? styles.pressedChip : null]}
         >
@@ -114,9 +120,8 @@ export function DateChips({
           <Text
             adjustsFontSizeToFit
             numberOfLines={1}
-            className={`text-[14px] font-semibold ${
-              customActive ? 'text-app-white' : 'text-app-ink'
-            }`}
+            maxFontSizeMultiplier={1.2}
+            className={`text-[14px] font-bold ${customActive ? 'text-app-white' : 'text-app-ink'}`}
           >
             {customActive ? formatCustomDate(customDate) : '日付'}
           </Text>

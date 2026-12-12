@@ -137,7 +137,9 @@ function NotificationTimeline({
             {formatReminderDetailTime(reminder.targetNotifyAt, reminder.allDay)}
           </Text>
           <View style={styles.targetTimeHint}>
+            <Ionicons name="calendar-outline" size={14} color={palette.lavenderDeep} />
             <Text style={styles.targetTimeHintText}>タップして日時を変更</Text>
+            <Ionicons name="chevron-forward" size={14} color={palette.inkSecondary} />
           </View>
         </ImageBackground>
       </Pressable>
@@ -650,7 +652,12 @@ export function ReminderDetailSheet({
                     pressed && !isTitleSaving ? styles.titlePressablePressed : null,
                   ]}
                 >
-                  <Text style={styles.title}>{reminder?.title ?? ''}</Text>
+                  <View style={styles.titleRow}>
+                    <Text style={styles.title}>{reminder?.title ?? ''}</Text>
+                    <View style={styles.titleEditAffordance}>
+                      <Ionicons name="pencil-outline" size={15} color={palette.lavenderDeep} />
+                    </View>
+                  </View>
                 </Pressable>
               )}
               {titleNotice ? <Text style={styles.titleNotice}>{titleNotice}</Text> : null}
@@ -765,11 +772,26 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginBottom: 6,
   },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   title: {
+    flexShrink: 1,
     color: palette.ink,
-    fontSize: 24,
-    lineHeight: 32,
+    fontSize: 21,
+    lineHeight: 29,
     fontWeight: '700',
+  },
+  titleEditAffordance: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    flexShrink: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: palette.lavender,
   },
   titlePressable: {
     minHeight: 48,
@@ -821,22 +843,22 @@ const styles = StyleSheet.create({
   },
   targetScheduleBackgroundImage: {
     borderRadius: 23,
-    opacity: 0.64,
+    opacity: 0.56,
   },
   targetScheduleHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
   },
   targetScheduleIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.84)',
-    backgroundColor: 'rgba(255,255,255,0.68)',
+    borderColor: 'rgba(255,255,255,0.9)',
+    backgroundColor: 'rgba(255,255,255,0.82)',
   },
   targetScheduleLabel: {
     minWidth: 0,
@@ -847,8 +869,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   targetScheduleDate: {
-    marginTop: 10,
-    marginLeft: 56,
+    marginTop: 12,
     color: palette.inkSecondary,
     fontSize: 15,
     lineHeight: 22,
@@ -856,7 +877,6 @@ const styles = StyleSheet.create({
   },
   targetScheduleTime: {
     marginTop: 2,
-    marginLeft: 56,
     color: palette.ink,
     fontSize: 38,
     lineHeight: 44,
@@ -865,16 +885,21 @@ const styles = StyleSheet.create({
   },
   targetTimeHint: {
     alignSelf: 'flex-start',
-    marginTop: 10,
-    marginLeft: 56,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    maxWidth: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 12,
+    borderRadius: 999,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
     borderWidth: 1,
-    borderColor: palette.line,
-    backgroundColor: palette.white,
+    borderColor: 'rgba(255,255,255,0.92)',
+    backgroundColor: 'rgba(255,255,255,0.88)',
   },
   targetTimeHintText: {
+    minWidth: 0,
+    flexShrink: 1,
     color: palette.ink,
     fontSize: 13,
     lineHeight: 18,
