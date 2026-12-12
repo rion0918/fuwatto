@@ -482,6 +482,7 @@ export const ReminderBubble = memo(function ReminderBubble({
             style={[
               styles.timePill,
               dateLabel.length >= 11 ? styles.timePillCompact : null,
+              density === 'compact' ? styles.timePillCompactDensity : null,
               { marginTop: typography.timeMarginTop },
             ]}
           >
@@ -732,6 +733,11 @@ const styles = StyleSheet.create({
   },
   timePillCompact: {
     paddingHorizontal: 4,
+  },
+  timePillCompactDensity: {
+    paddingHorizontal: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
   },
   time: {
     maxWidth: '100%',

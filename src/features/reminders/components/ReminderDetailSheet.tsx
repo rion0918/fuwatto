@@ -885,6 +885,7 @@ const styles = StyleSheet.create({
   },
   targetTimeHint: {
     alignSelf: 'flex-start',
+    maxWidth: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -897,6 +898,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.88)',
   },
   targetTimeHintText: {
+    minWidth: 0,
+    flexShrink: 1,
     color: palette.ink,
     fontSize: 13,
     lineHeight: 18,
