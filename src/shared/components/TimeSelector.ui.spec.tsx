@@ -19,7 +19,8 @@ it('grays out unavailable quick time presets and enables them again for another 
 
   const morning = view.getByRole('button', { name: '朝 08:00' });
   expect(morning).toBeDisabled();
-  expect(morning).toHaveStyle({ backgroundColor: '#E5E7EB' });
+  expect(morning).toHaveStyle({ backgroundColor: '#E5E7EB', borderColor: '#E5E7EB' });
+  expect(morning.props.className ?? '').not.toContain('bg-app-white');
   expect(view.getByText('朝')).toHaveStyle({ color: '#6B7280' });
   expect(view.getByText('08:00')).toHaveStyle({ color: '#6B7280' });
   await fireEvent.press(morning);

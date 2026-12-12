@@ -33,36 +33,44 @@ export function TimeSelector({
   const renderPresetChip = (preset: TimePreset) => {
     const active = value === preset.time;
     const isDisabled = disabled || disabledTimes.includes(preset.time);
-    const presetChipClassName = `min-w-0 flex-1 items-center justify-center gap-[2px] border px-[8px] py-[6px] ${
-      isCompact ? 'min-h-[48px] rounded-[14px] px-[4px] py-[6px]' : 'min-h-[48px] rounded-[16px]'
-    } ${active ? 'border-app-lavender-deep bg-app-lavender-deep' : 'border-app-line bg-app-white'}`;
 
     return (
       <Pressable
+        cssInterop={false}
         key={preset.time}
         accessibilityRole="button"
         accessibilityState={{ selected: active, disabled: isDisabled }}
         disabled={isDisabled}
         onPress={() => onChange(preset.time)}
-        className={presetChipClassName}
         style={({ pressed }) => [
+          styles.presetChipBase,
+          isCompact ? styles.presetChipCompact : styles.presetChipRegular,
+          isDisabled ? styles.disabledChip : active ? styles.activeChip : styles.inactiveChip,
           pressed && !isDisabled ? styles.pressedChip : null,
-          isDisabled ? styles.disabledChip : null,
         ]}
       >
         <Text
-          className={`font-bold ${isCompact ? 'text-[13px] leading-[18px]' : 'text-[14px] leading-[19px]'} ${
-            active ? 'text-app-white' : 'text-app-ink'
-          }`}
-          style={isDisabled ? styles.disabledText : null}
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.2}
+          style={[
+            isCompact ? styles.labelCompact : styles.labelRegular,
+            isDisabled
+              ? styles.disabledText
+              : active
+                ? styles.activeText
+                : styles.inactiveLabelText,
+          ]}
         >
           {preset.label}
         </Text>
         <Text
-          className={`text-[12px] font-medium leading-[16px] ${
-            active ? 'text-app-white' : 'text-app-ink-secondary'
-          }`}
-          style={[styles.tabularTime, isDisabled ? styles.disabledText : null]}
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.2}
+          style={[
+            styles.timeText,
+            styles.tabularTime,
+            isDisabled ? styles.disabledText : active ? styles.activeText : styles.inactiveTimeText,
+          ]}
         >
           {preset.time}
         </Text>
@@ -140,6 +148,57 @@ export function TimeSelector({
 }
 
 const styles = StyleSheet.create({
+  presetChipBase: {
+    minWidth: 0,
+    flex: 1,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+    borderWidth: 1,
+  },
+  presetChipCompact: {
+    borderRadius: 14,
+    paddingHorizontal: 4,
+    paddingVertical: 6,
+  },
+  presetChipRegular: {
+    borderRadius: 16,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+  },
+  activeChip: {
+    backgroundColor: palette.lavenderDeep,
+    borderColor: palette.lavenderDeep,
+  },
+  inactiveChip: {
+    backgroundColor: palette.white,
+    borderColor: palette.line,
+  },
+  labelCompact: {
+    fontSize: 13,
+    lineHeight: 17,
+    fontWeight: '700',
+  },
+  labelRegular: {
+    fontSize: 14,
+    lineHeight: 19,
+    fontWeight: '700',
+  },
+  timeText: {
+    fontSize: 12,
+    lineHeight: 15,
+    fontWeight: '600',
+  },
+  activeText: {
+    color: palette.white,
+  },
+  inactiveLabelText: {
+    color: palette.ink,
+  },
+  inactiveTimeText: {
+    color: palette.inkSecondary,
+  },
   disabledChip: {
     backgroundColor: palette.disabledBackground,
     borderColor: palette.disabledBackground,

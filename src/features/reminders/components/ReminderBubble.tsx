@@ -407,8 +407,9 @@ export const ReminderBubble = memo(function ReminderBubble({
           styles.bubbleSurface,
           {
             borderRadius: radius,
-            padding: typography.bubblePadding,
-            borderColor: 'rgba(255,255,255,0.72)',
+            paddingVertical: typography.bubblePadding,
+            paddingHorizontal: Math.max(6, typography.bubblePadding - 4),
+            borderColor: 'rgba(255,255,255,0.78)',
           },
           bubbleSurfaceAnimatedStyle,
         ]}
@@ -477,25 +478,35 @@ export const ReminderBubble = memo(function ReminderBubble({
           >
             {reminder.title}
           </Text>
-          <Text
-            adjustsFontSizeToFit={false}
-            ellipsizeMode={typography.timeEllipsizeMode}
-            lineBreakStrategyIOS="push-out"
-            maxFontSizeMultiplier={typography.timeMaxFontSizeMultiplier}
-            minimumFontScale={1}
-            numberOfLines={typography.timeLineCount}
-            textBreakStrategy="balanced"
+          <View
             style={[
-              styles.time,
-              {
-                fontSize: typography.timeFontSize,
-                lineHeight: typography.timeFontSize + 4,
-                marginTop: typography.timeMarginTop,
-              },
+              styles.timePill,
+              dateLabel.length >= 11 ? styles.timePillCompact : null,
+              { marginTop: typography.timeMarginTop },
             ]}
           >
-            {dateLabel}
-          </Text>
+            <Text
+              adjustsFontSizeToFit={dateLabel.length >= 11}
+              ellipsizeMode={typography.timeEllipsizeMode}
+              lineBreakStrategyIOS="push-out"
+              maxFontSizeMultiplier={
+                dateLabel.length >= 11 ? 1.05 : typography.timeMaxFontSizeMultiplier
+              }
+              minimumFontScale={dateLabel.length >= 11 ? 0.82 : 1}
+              numberOfLines={typography.timeLineCount}
+              textBreakStrategy="balanced"
+              style={[
+                styles.time,
+                {
+                  color: color.accent,
+                  fontSize: dateLabel.length >= 11 ? 10.5 : typography.timeFontSize,
+                  lineHeight: (dateLabel.length >= 11 ? 10.5 : typography.timeFontSize) + 4,
+                },
+              ]}
+            >
+              {dateLabel}
+            </Text>
+          </View>
         </View>
       </Animated.View>
       {selectionMode && !deleteMotionPhase ? (
@@ -600,10 +611,10 @@ const styles = StyleSheet.create({
   centerGlow: {
     position: 'absolute',
     top: '18%',
-    left: '16%',
-    width: '66%',
-    height: '58%',
-    backgroundColor: 'rgba(255,255,255,0.32)',
+    left: '14%',
+    width: '72%',
+    height: '62%',
+    backgroundColor: 'rgba(255,255,255,0.44)',
   },
   outerGlassRing: {
     position: 'absolute',
@@ -646,12 +657,12 @@ const styles = StyleSheet.create({
   },
   highlightLarge: {
     position: 'absolute',
-    top: '12%',
+    top: '9%',
     left: '17%',
-    width: '33%',
-    height: '18%',
-    backgroundColor: 'rgba(255,255,255,0.7)',
-    opacity: 0.82,
+    width: '32%',
+    height: '15%',
+    backgroundColor: 'rgba(255,255,255,0.68)',
+    opacity: 0.76,
     transform: [{ rotate: '-28deg' }],
   },
   highlightSmall: {
@@ -708,13 +719,27 @@ const styles = StyleSheet.create({
     color: palette.ink,
     textAlign: 'center',
     fontWeight: '700',
+    includeFontPadding: false,
+  },
+  timePill: {
+    maxWidth: '100%',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.78)',
+    borderWidth: 0.75,
+    borderColor: 'rgba(255,255,255,0.92)',
+  },
+  timePillCompact: {
+    paddingHorizontal: 4,
   },
   time: {
     maxWidth: '100%',
     flexShrink: 1,
-    color: 'rgba(38,49,81,0.84)',
+    color: palette.ink,
     textAlign: 'center',
-    fontWeight: '500',
+    fontWeight: '700',
     fontVariant: ['tabular-nums'],
+    includeFontPadding: false,
   },
 });

@@ -119,6 +119,7 @@ test('reminder detail sheet edits and saves the title when its field loses focus
       /onUpdateTitle: \(reminder: Reminder, title: string\) => Promise<Reminder>;/,
       /isTitleEditing \? \(/,
       /accessibilityLabel="タイトルを編集"/,
+      /name="pencil-outline"/,
       /accessibilityLabel="リマインダーのタイトル"/,
       /initialValue=\{draftTitleRef\.current\}/,
       /onTextChange=\{handleTitleTextChange\}/,

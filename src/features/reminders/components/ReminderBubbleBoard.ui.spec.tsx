@@ -257,9 +257,9 @@ describe('ReminderBubbleBoard', () => {
     await fireEvent(view.getByTestId('reminder-bubble-board'), 'layout', {
       nativeEvent: { layout: { width: 390, height: 622 } },
     });
-    expect(view.getByLabelText('bubble-reminder-1')).toHaveStyle({ height: 96 });
+    expect(view.getByLabelText('bubble-reminder-1')).toHaveStyle({ height: 100 });
     await view.rerender(<ReminderBubbleBoard reminders={[{ ...reminder, title: '変更' }]} />);
-    expect(view.getByLabelText('bubble-reminder-1')).toHaveStyle({ height: 96 });
+    expect(view.getByLabelText('bubble-reminder-1')).toHaveStyle({ height: 100 });
   });
 
   it('keeps a list entry point when even one bubble cannot fit', async () => {
@@ -413,7 +413,7 @@ describe('ReminderBubbleBoard', () => {
       const renderedBubbles = view.getAllByLabelText(new RegExp(`^bubble-scaled-${fontScale}-`));
       expect(renderedBubbles).toHaveLength(8);
       for (const bubble of renderedBubbles) {
-        expect(bubble).toHaveStyle({ width: 109, height: 109 });
+        expect(bubble).toHaveStyle({ width: 110, height: 110 });
       }
       expect(view.queryByLabelText(/ほか.*件のリマインダー/)).not.toBeOnTheScreen();
     }

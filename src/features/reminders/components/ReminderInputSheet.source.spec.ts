@@ -12,6 +12,7 @@ const imeSafeTitleInputSource = readSource(import.meta.url, './ImeSafeReminderTi
 const titleInputStylesSource = readSource(import.meta.url, './reminderTitleInputStyles.ts');
 const reminderDomainSource = readSource(import.meta.url, '../domain/reminder.ts');
 const dateChipsSource = readSource(import.meta.url, './DateChips.tsx');
+const saveFeedbackSource = readSource(import.meta.url, './ReminderSaveFeedbackPill.tsx');
 const rootLayoutSource = readSource(import.meta.url, '../../../app/_layout.tsx');
 const timeSelectorSource = readSource(
   import.meta.url,
@@ -272,6 +273,24 @@ test('quick add sheet stays compact above the keyboard on every platform', () =>
       /'fillParent'/,
       /android_keyboardInputMode="adjustResize"/,
     ],
+  });
+});
+
+test('date chips unify active selection color with time selector lavenderDeep', () => {
+  assertSourceContract(dateChipsSource, {
+    includes: [/border-app-lavender-deep bg-app-lavender-deep/],
+    excludes: [/bg-app-sky-deep/],
+  });
+});
+
+test('quick add save feedback stays in flow instead of covering the title input', () => {
+  assertSourceIncludes(source, [/placement="inline"/]);
+  assertSourceContract(saveFeedbackSource, {
+    includes: [
+      /placement\?: 'overlay' \| 'inline'/,
+      /placement === 'inline' \? styles\.inlineContainer : styles\.container/,
+    ],
+    excludes: [/inlineContainer: \{[^}]*position: 'absolute'/],
   });
 });
 

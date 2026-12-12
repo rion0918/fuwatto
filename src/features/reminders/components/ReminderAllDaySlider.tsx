@@ -163,8 +163,10 @@ export function ReminderAllDaySlider({
               previewStyle,
             ]}
           >
-            <Text style={styles.date}>{dateLabel}</Text>
-            <Text style={styles.time}>
+            <Text numberOfLines={1} maxFontSizeMultiplier={1.15} style={styles.date}>
+              {dateLabel}
+            </Text>
+            <Text numberOfLines={1} maxFontSizeMultiplier={1.15} style={styles.time}>
               {allDay ? `終日 · ${allDayNotifyTime}にお知らせ` : time}
             </Text>
           </Animated.View>
@@ -194,8 +196,12 @@ export function ReminderAllDaySlider({
               <View style={styles.waterHighlight} />
               <View style={styles.waterReflection} />
             </Animated.View>
-            <Text style={styles.thumbLabel}>{allDay ? '時刻' : '終日'}</Text>
-            <Text style={styles.thumbArrow}>{allDay ? '←' : '→'}</Text>
+            <Text maxFontSizeMultiplier={1.05} style={styles.thumbLabel}>
+              {allDay ? '時刻' : '終日'}
+            </Text>
+            <Text maxFontSizeMultiplier={1.05} style={styles.thumbArrow}>
+              {allDay ? '←' : '→'}
+            </Text>
           </Animated.View>
         </View>
       </GestureDetector>
@@ -211,25 +217,28 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     backgroundColor: 'rgba(237,230,255,0.72)',
     borderWidth: 1,
-    borderColor: 'rgba(168,145,245,0.24)',
+    borderColor: 'rgba(168,145,245,0.28)',
   },
   disabled: { opacity: 0.5 },
-  summary: { paddingVertical: 8, alignItems: 'center' },
-  summaryTimed: { paddingLeft: THUMB_SIZE + TRACK_INSET * 3, paddingRight: 8 },
-  summaryAllDay: { paddingLeft: 8, paddingRight: THUMB_SIZE + TRACK_INSET * 3 },
+  summary: { paddingVertical: 6, alignItems: 'center' },
+  summaryTimed: { paddingLeft: THUMB_SIZE + TRACK_INSET * 2 + 4, paddingRight: 10 },
+  summaryAllDay: { paddingLeft: 10, paddingRight: THUMB_SIZE + TRACK_INSET * 2 + 4 },
   date: {
-    color: palette.ink,
-    fontSize: 13,
-    lineHeight: 17,
-    fontWeight: '700',
+    color: palette.inkSecondary,
+    fontSize: 11.5,
+    lineHeight: 15,
+    fontWeight: '600',
+    includeFontPadding: false,
     textAlign: 'center',
   },
   time: {
-    color: palette.inkSecondary,
-    fontSize: 12,
-    lineHeight: 16,
-    fontWeight: '500',
+    marginTop: 1,
+    color: palette.ink,
+    fontSize: 14,
+    lineHeight: 18,
+    fontWeight: '700',
     fontVariant: ['tabular-nums'],
+    includeFontPadding: false,
     textAlign: 'center',
   },
   track: { minHeight: THUMB_SIZE + TRACK_INSET * 2, overflow: 'hidden', justifyContent: 'center' },
@@ -253,16 +262,19 @@ const styles = StyleSheet.create({
   },
   thumbLabel: {
     color: palette.lavenderDeep,
-    fontSize: 12,
-    lineHeight: 16,
+    fontSize: 11,
+    lineHeight: 13,
     fontWeight: '800',
+    includeFontPadding: false,
     textAlign: 'center',
   },
   thumbArrow: {
+    marginTop: 1,
     color: palette.lavenderDeep,
-    fontSize: 16,
-    lineHeight: 18,
+    fontSize: 12,
+    lineHeight: 13,
     fontWeight: '700',
+    includeFontPadding: false,
     textAlign: 'center',
   },
   thumb: {

@@ -15,29 +15,48 @@ type PrimaryButtonProps = {
 export function PrimaryButton({ label, icon, onPress, disabled, style }: PrimaryButtonProps) {
   return (
     <Pressable
+      cssInterop={false}
       accessibilityRole="button"
       accessibilityState={{ disabled: Boolean(disabled) }}
       disabled={disabled}
       onPress={onPress}
-      className="min-h-[54px] flex-row items-center justify-center gap-[8px] rounded-[16px] bg-app-sky-deep px-[20px]"
       style={({ pressed }) => [
+        styles.button,
         styles.shadow,
         style,
         pressed && !disabled ? styles.pressed : null,
         disabled ? styles.disabled : null,
       ]}
     >
-      {icon ? <Ionicons name={icon} color={palette.white} size={20} /> : null}
-      <Text className="text-[16px] font-bold leading-[22px] text-app-white">{label}</Text>
+      {icon ? <Ionicons name={icon} color={palette.white} size={19} /> : null}
+      <Text numberOfLines={1} style={styles.label}>
+        {label}
+      </Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
+  button: {
+    minHeight: 54,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    borderRadius: 16,
+    backgroundColor: palette.ink,
+    paddingHorizontal: 20,
+  },
+  label: {
+    fontSize: 16,
+    fontWeight: '700',
+    lineHeight: 22,
+    color: palette.white,
+  },
   shadow: {
-    shadowColor: palette.shadow,
+    shadowColor: palette.ink,
     shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.2,
+    shadowOpacity: 0.18,
     shadowRadius: 12,
     elevation: 3,
   },

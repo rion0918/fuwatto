@@ -58,9 +58,9 @@ import { FREE_ACTIVE_REMINDER_LIMIT } from '../../purchases/domain/proAccess';
 import { useRaiseToSpeakCalibration } from '../hooks/useRaiseToSpeakCalibration';
 
 const appIcon = require('../../../../assets/app-icon.png');
-const HOME_ADD_BUTTON_SIZE = 58;
-const HOME_BOTTOM_CONTROLS_OFFSET = 12;
-const HOME_BUBBLE_CONTROLS_GAP = 8;
+const HOME_ADD_BUTTON_SIZE = 60;
+const HOME_BOTTOM_CONTROLS_OFFSET = 14;
+const HOME_BUBBLE_CONTROLS_GAP = 14;
 const HOME_BUBBLE_BOARD_BOTTOM_RESERVE =
   HOME_ADD_BUTTON_SIZE + HOME_BOTTOM_CONTROLS_OFFSET + HOME_BUBBLE_CONTROLS_GAP;
 
@@ -1174,17 +1174,17 @@ export function HomeScreen() {
       </View>
 
       <View
-        className="shrink-0 flex-row items-center justify-between pt-[8px]"
+        className="shrink-0 flex-row items-center justify-between pt-[4px]"
         style={{ paddingHorizontal: contentHorizontalPadding }}
       >
-        <View className="min-w-0 flex-1 flex-row items-center gap-[12px]">
-          <Image source={appIcon} className="h-[54px] w-[54px] rounded-[15px]" />
+        <View className="min-w-0 flex-1 flex-row items-center gap-[10px]">
+          <Image source={appIcon} className="h-[44px] w-[44px] rounded-[12px]" />
           <View className="min-w-0 flex-1">
             <Text
               numberOfLines={1}
               adjustsFontSizeToFit
               minimumFontScale={0.72}
-              className="text-[28px] font-bold text-app-ink"
+              className="text-[24px] font-bold leading-[30px] text-app-ink"
             >
               ふわっと。
             </Text>
@@ -1192,7 +1192,7 @@ export function HomeScreen() {
               numberOfLines={1}
               adjustsFontSizeToFit
               minimumFontScale={0.72}
-              className="mt-[2px] text-[13px] font-medium text-app-ink-secondary"
+              className="mt-[1px] text-[12px] font-medium leading-[16px] text-app-ink-secondary"
             >
               忘れる前に、数秒だけ。
             </Text>
@@ -1200,14 +1200,17 @@ export function HomeScreen() {
         </View>
         <View className="flex-row items-center gap-[8px]">
           <Pressable
+            cssInterop={false}
             accessibilityRole="button"
             accessibilityLabel={isSelectionMode ? '選択モードを閉じる' : '設定を開く'}
             accessibilityState={{ disabled: isSelectionBusy }}
             disabled={isSelectionBusy}
             hitSlop={6}
             onPress={isSelectionMode ? cancelSelection : handlePressSettings}
-            className="h-[48px] w-[48px] items-center justify-center rounded-[24px] border border-app-line bg-app-white"
-            style={({ pressed }) => [pressed ? styles.iconButtonPressed : null]}
+            style={({ pressed }) => [
+              styles.settingsGlassButton,
+              pressed ? styles.iconButtonPressed : null,
+            ]}
           >
             <Ionicons
               name={isSelectionMode ? 'close' : 'settings-outline'}
@@ -1294,7 +1297,7 @@ export function HomeScreen() {
             >
               {nextReminderLabel}
             </Text>
-            <Ionicons name="chevron-forward" size={15} color={palette.muted} />
+            <Ionicons name="chevron-forward" size={16} color={palette.inkSecondary} />
           </Pressable>
         </View>
       ) : null}
@@ -1416,7 +1419,7 @@ export function HomeScreen() {
             <View
               accessibilityLabel="シャボン玉の色。今日、明日、2から3日後、4日以上先"
               accessibilityRole="text"
-              className="min-h-[48px] flex-row items-center justify-around gap-[6px] rounded-[24px] px-[12px]"
+              className="min-h-[50px] flex-row items-center justify-around gap-[6px] rounded-[25px] px-[12px]"
               style={[styles.dueLegend, isCompactPhoneWidth ? styles.dueLegendCompact : null]}
             >
               {dueLegendItems.map((item) => (
@@ -1425,7 +1428,7 @@ export function HomeScreen() {
                   className="min-w-0 flex-1 items-center justify-center gap-[3px]"
                 >
                   <View
-                    className="h-[18px] w-[18px] rounded-[9px] border-[1.4px]"
+                    className="h-[15px] w-[15px] rounded-[8px] border-[1.5px]"
                     style={[
                       styles.dueLegendBubble,
                       {
@@ -1436,7 +1439,8 @@ export function HomeScreen() {
                   />
                   <Text
                     numberOfLines={1}
-                    className="text-center text-[12px] font-semibold leading-[16px] text-app-ink"
+                    maxFontSizeMultiplier={1.15}
+                    className="text-center text-[11px] font-semibold leading-[15px] text-app-ink-secondary"
                   >
                     {item.label}
                   </Text>
@@ -1544,27 +1548,42 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
   },
+  settingsGlassButton: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderColor: 'rgba(255,255,255,0.92)',
+    backgroundColor: 'rgba(255,255,255,0.88)',
+    shadowColor: palette.ink,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    elevation: 2,
+  },
   iconButtonPressed: {
     opacity: 0.82,
     transform: [{ translateY: 1 }, { scale: 0.94 }],
   },
   nextReminderPill: {
-    minHeight: 44,
+    minHeight: 48,
     overflow: 'hidden',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 22,
+    borderRadius: 24,
     borderWidth: 1,
-    borderColor: 'rgba(211,213,251,0.82)',
-    backgroundColor: 'rgba(255,255,255,0.84)',
-    shadowColor: palette.ink,
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 1,
+    borderColor: 'rgba(255,255,255,0.94)',
+    backgroundColor: 'rgba(255,255,255,0.88)',
+    shadowColor: palette.lavenderDeep,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    elevation: 2,
   },
   nextReminderPillCompact: {
     gap: 6,
@@ -1583,7 +1602,7 @@ const styles = StyleSheet.create({
     flexShrink: 0,
     gap: 4,
     paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingVertical: 4,
     borderRadius: 999,
     backgroundColor: palette.lavender,
   },
@@ -1601,17 +1620,22 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     color: palette.ink,
-    fontSize: 14,
+    fontSize: 15,
     lineHeight: 20,
     fontWeight: '700',
   },
   nextReminderDateTime: {
     flexShrink: 1,
     maxWidth: '45%',
-    color: palette.inkSecondary,
-    fontSize: 12,
-    lineHeight: 18,
-    fontWeight: '600',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    overflow: 'hidden',
+    backgroundColor: palette.lavender,
+    color: palette.ink,
+    fontSize: 13,
+    lineHeight: 17,
+    fontWeight: '700',
     fontVariant: ['tabular-nums'],
     textAlign: 'right',
   },
@@ -1658,11 +1682,11 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.88)',
-    backgroundColor: 'rgba(255,255,255,0.78)',
-    shadowColor: palette.ink,
+    borderColor: 'rgba(255,255,255,0.95)',
+    backgroundColor: 'rgba(255,255,255,0.92)',
+    shadowColor: palette.lavenderDeep,
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.06,
+    shadowOpacity: 0.07,
     shadowRadius: 12,
     elevation: 2,
   },
@@ -1683,11 +1707,11 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: addButtonVisualTokens.border,
-    shadowColor: palette.shadow,
+    shadowColor: palette.ink,
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.24,
-    shadowRadius: 14,
-    elevation: 4,
+    shadowRadius: 16,
+    elevation: 5,
   },
   addButtonSurface: {
     width: '100%',
@@ -1695,7 +1719,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: HOME_ADD_BUTTON_SIZE / 2,
-    opacity: 0.94,
   },
   addButtonDisabled: {
     opacity: 0.5,

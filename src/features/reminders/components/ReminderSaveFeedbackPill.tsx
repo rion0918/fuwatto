@@ -17,6 +17,7 @@ type ReminderSaveFeedbackPillProps = {
   visible: boolean;
   feedbackKey: number;
   message?: string;
+  placement?: 'overlay' | 'inline';
 };
 
 const PILL_ENTRANCE_SPRING = {
@@ -29,6 +30,7 @@ export function ReminderSaveFeedbackPill({
   visible,
   feedbackKey,
   message = '追加しました',
+  placement = 'overlay',
 }: ReminderSaveFeedbackPillProps) {
   const reduceMotion = useReducedMotion();
   const opacity = useSharedValue(reduceMotion ? 1 : 0);
@@ -82,7 +84,10 @@ export function ReminderSaveFeedbackPill({
   }
 
   return (
-    <View pointerEvents="none" style={styles.container}>
+    <View
+      pointerEvents="none"
+      style={placement === 'inline' ? styles.inlineContainer : styles.container}
+    >
       <Animated.View
         testID="reminder-save-feedback-pill"
         pointerEvents="none"
@@ -109,6 +114,10 @@ const styles = StyleSheet.create({
     right: 16,
     alignItems: 'center',
     zIndex: 10,
+  },
+  inlineContainer: {
+    alignItems: 'center',
+    marginBottom: 8,
   },
   pill: {
     flexDirection: 'row',

@@ -139,9 +139,13 @@ test('compact density keeps font scale cap, minimum readable font size, and sing
   expect(bubbleTitle.props.adjustsFontSizeToFit).toBe(false);
   expect(bubbleTitle.props.numberOfLines).toBe(2);
   expect(bubbleTitle.props.ellipsizeMode).toBe('tail');
-  expect(bubbleTitle).toHaveStyle({ fontSize: 18, lineHeight: 22 });
+  expect(bubbleTitle).toHaveStyle({ fontSize: 18, lineHeight: 24, includeFontPadding: false });
   expect(bubbleTime.props.maxFontSizeMultiplier).toBe(1.2);
   expect(bubbleTime.props.numberOfLines).toBe(1);
   expect(bubbleTime.props.ellipsizeMode).toBe('tail');
-  expect(bubbleTime).toHaveStyle({ fontSize: 12, marginTop: 4 });
+  expect(bubbleTime).toHaveStyle({
+    fontSize: 12,
+    fontWeight: '700',
+    includeFontPadding: false,
+  });
 });
