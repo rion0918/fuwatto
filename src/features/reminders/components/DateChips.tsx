@@ -68,8 +68,8 @@ export function DateChips({
             >
               <Text
                 numberOfLines={1}
-                maxFontSizeMultiplier={1.2}
-                className={`text-[14px] font-bold ${active ? 'text-app-white' : 'text-app-ink'}`}
+                maxFontSizeMultiplier={1.3}
+                className={`text-[13px] font-semibold ${active ? 'text-app-white' : 'text-app-ink'}`}
               >
                 {chip.label}
               </Text>
@@ -94,8 +94,8 @@ export function DateChips({
         >
           <Text
             numberOfLines={1}
-            maxFontSizeMultiplier={1.2}
-            className={`text-[14px] font-bold ${weekendActive ? 'text-app-white' : 'text-app-ink'}`}
+            maxFontSizeMultiplier={1.3}
+            className={`text-[13px] font-semibold ${weekendActive ? 'text-app-white' : 'text-app-ink'}`}
           >
             {weekendChip.label}
           </Text>
@@ -120,8 +120,8 @@ export function DateChips({
           <Text
             adjustsFontSizeToFit
             numberOfLines={1}
-            maxFontSizeMultiplier={1.2}
-            className={`text-[14px] font-bold ${customActive ? 'text-app-white' : 'text-app-ink'}`}
+            maxFontSizeMultiplier={1.3}
+            className={`text-[13px] font-semibold ${customActive ? 'text-app-white' : 'text-app-ink'}`}
           >
             {customActive ? formatCustomDate(customDate) : '日付'}
           </Text>

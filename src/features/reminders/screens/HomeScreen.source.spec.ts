@@ -181,8 +181,8 @@ test('home presents the next reminder as a slim one-line pill that opens its det
   });
   assertSourceIncludes(nextReminderStyles, [
     /nextReminderPill: \{[\s\S]*minHeight: 48,[\s\S]*overflow: 'hidden',[\s\S]*flexDirection: 'row',[\s\S]*borderRadius: 24,[\s\S]*borderWidth: 1/,
-    /nextReminderTitle: \{[\s\S]*flex: 1,[\s\S]*minWidth: 0,[\s\S]*fontSize: 15/,
-    /nextReminderDateTime: \{[\s\S]*color: palette\.ink,[\s\S]*fontSize: 13,[\s\S]*fontWeight: '700',[\s\S]*fontVariant: \['tabular-nums'\]/,
+    /nextReminderTitle: \{[\s\S]*flex: 1,[\s\S]*minWidth: 0,[\s\S]*fontSize: 14,[\s\S]*lineHeight: 19,[\s\S]*fontWeight: '600'/,
+    /nextReminderDateTime: \{[\s\S]*color: palette\.ink,[\s\S]*fontSize: 12,[\s\S]*lineHeight: 16,[\s\S]*fontWeight: '600',[\s\S]*fontVariant: \['tabular-nums'\]/,
     /nextReminderPillPressed: \{[\s\S]*opacity: 0\.88,[\s\S]*transform: \[\{ scale: 0\.99 \}\]/,
   ]);
 });

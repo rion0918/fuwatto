@@ -163,10 +163,10 @@ export function ReminderAllDaySlider({
               previewStyle,
             ]}
           >
-            <Text numberOfLines={1} maxFontSizeMultiplier={1.15} style={styles.date}>
+            <Text numberOfLines={1} maxFontSizeMultiplier={1.3} style={styles.date}>
               {dateLabel}
             </Text>
-            <Text numberOfLines={1} maxFontSizeMultiplier={1.15} style={styles.time}>
+            <Text numberOfLines={1} maxFontSizeMultiplier={1.3} style={styles.time}>
               {allDay ? `終日 · ${allDayNotifyTime}にお知らせ` : time}
             </Text>
           </Animated.View>
@@ -196,10 +196,10 @@ export function ReminderAllDaySlider({
               <View style={styles.waterHighlight} />
               <View style={styles.waterReflection} />
             </Animated.View>
-            <Text maxFontSizeMultiplier={1.05} style={styles.thumbLabel}>
+            <Text maxFontSizeMultiplier={1.3} style={styles.thumbLabel}>
               {allDay ? '時刻' : '終日'}
             </Text>
-            <Text maxFontSizeMultiplier={1.05} style={styles.thumbArrow}>
+            <Text maxFontSizeMultiplier={1.3} style={styles.thumbArrow}>
               {allDay ? '←' : '→'}
             </Text>
           </Animated.View>
@@ -220,23 +220,23 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(168,145,245,0.28)',
   },
   disabled: { opacity: 0.5 },
-  summary: { paddingVertical: 6, alignItems: 'center' },
+  summary: { paddingVertical: 4, alignItems: 'center' },
   summaryTimed: { paddingLeft: THUMB_SIZE + TRACK_INSET * 2 + 4, paddingRight: 10 },
   summaryAllDay: { paddingLeft: 10, paddingRight: THUMB_SIZE + TRACK_INSET * 2 + 4 },
   date: {
     color: palette.inkSecondary,
-    fontSize: 11.5,
-    lineHeight: 15,
-    fontWeight: '600',
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '500',
     includeFontPadding: false,
     textAlign: 'center',
   },
   time: {
-    marginTop: 1,
+    marginTop: 0,
     color: palette.ink,
-    fontSize: 14,
-    lineHeight: 18,
-    fontWeight: '700',
+    fontSize: 13,
+    lineHeight: 17,
+    fontWeight: '600',
     fontVariant: ['tabular-nums'],
     includeFontPadding: false,
     textAlign: 'center',
@@ -264,7 +264,7 @@ const styles = StyleSheet.create({
     color: palette.lavenderDeep,
     fontSize: 11,
     lineHeight: 13,
-    fontWeight: '800',
+    fontWeight: '600',
     includeFontPadding: false,
     textAlign: 'center',
   },
@@ -273,7 +273,7 @@ const styles = StyleSheet.create({
     color: palette.lavenderDeep,
     fontSize: 12,
     lineHeight: 13,
-    fontWeight: '700',
+    fontWeight: '600',
     includeFontPadding: false,
     textAlign: 'center',
   },

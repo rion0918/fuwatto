@@ -154,13 +154,13 @@ export function ReminderListView({
               <View className="min-w-0 flex-1">
                 <Text
                   numberOfLines={isPast ? undefined : 1}
-                  className="text-[15px] font-bold leading-[22px] text-app-ink"
+                  className="text-[14px] font-semibold leading-[20px] text-app-ink"
                 >
                   {reminder.title}
                 </Text>
                 <Text
                   numberOfLines={isPast ? undefined : 1}
-                  className="mt-[3px] text-[13px] font-medium leading-[18px] text-app-ink-secondary"
+                  className="mt-[2px] text-[12px] font-medium leading-[17px] text-app-ink-secondary"
                   style={styles.tabularTime}
                 >
                   {formatReminderDateTime(reminder.targetAt, reminder.allDay)}
@@ -192,10 +192,10 @@ export function ReminderListView({
 const styles = StyleSheet.create({
   sectionHeading: {
     marginTop: 14,
-    marginBottom: 10,
-    fontSize: 14,
-    lineHeight: 22,
-    fontWeight: '700',
+    marginBottom: 8,
+    fontSize: 13,
+    lineHeight: 19,
+    fontWeight: '600',
     color: palette.inkSecondary,
   },
   listContent: {

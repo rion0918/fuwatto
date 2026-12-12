@@ -1,4 +1,4 @@
-import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native';
 import type { ComponentProps, ReactNode } from 'react';
 import { Alert } from 'react-native';
 
@@ -99,6 +99,34 @@ function makeReminder(overrides: Partial<Reminder> = {}): Reminder {
     ...overrides,
   };
 }
+
+test('detail uses a calmer title and schedule hierarchy while retaining a large edit target', async () => {
+  const title = '水道メーター点検と書類の提出';
+  const reminder = makeReminder({
+    title,
+    targetAt: new Date(2030, 4, 12, 14, 0).toISOString(),
+    previousNotifyAt: new Date(2030, 4, 11, 20, 0).toISOString(),
+  });
+  const view = await render(
+    <ReminderDetailSheet
+      reminder={reminder}
+      onClose={jest.fn()}
+      onDelete={jest.fn()}
+      onUpdateTitle={jest.fn()}
+      onUpdateSchedule={jest.fn()}
+    />,
+  );
+
+  const titleText = within(view.getByLabelText('タイトルを編集')).getByText(title);
+  expect(titleText).toHaveStyle({ fontSize: 18, lineHeight: 26, fontWeight: '600' });
+  expect(titleText.props.allowFontScaling).not.toBe(false);
+  expect(view.getByText('14:00')).toHaveStyle({
+    fontSize: 30,
+    lineHeight: 36,
+    fontWeight: '600',
+  });
+  expect(view.getByLabelText('予定日時を編集')).toBeEnabled();
+});
 
 describe('ReminderDetailSheet dismissal', () => {
   beforeEach(() => {

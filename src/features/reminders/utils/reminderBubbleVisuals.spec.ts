@@ -15,24 +15,24 @@ test('shared reminder bubble visuals measure Japanese and English titles consist
   assert.equal(getReminderTitleVisualLength('ななよ'), 3);
 });
 
-test('shared reminder bubble typography keeps short titles large and centered in one line', () => {
+test('shared reminder bubble typography keeps short titles prominent and centered in one line', () => {
   const typography = getReminderBubbleTypography(116, 116, 3);
 
-  assert.equal(typography.titleFontSize, 20);
+  assert.equal(typography.titleFontSize, 18);
   assert.equal(typography.titleLineCount, 1);
   assert.equal(typography.titleAdjustsFontSizeToFit, false);
-  assert.equal(typography.timeFontSize, 12);
+  assert.equal(typography.timeFontSize, 11);
 });
 
 test('shared reminder bubble typography limits long titles to two lines without shrinking', () => {
   const typography = getReminderBubbleTypography(181, 116, 30);
 
-  assert.equal(typography.titleFontSize, 16);
+  assert.equal(typography.titleFontSize, 13);
   assert.equal(typography.titleLineCount, 2);
   assert.equal(typography.titleAdjustsFontSizeToFit, false);
   assert.equal(typography.titleMinFontScale, 1);
   assert.equal(typography.titleEllipsizeMode, 'tail');
-  assert.ok(typography.bubblePadding >= 10);
+  assert.ok(typography.bubblePadding >= 8);
 });
 
 test('long bubbles stay close to round while preserving a readable minimum size', () => {
@@ -45,15 +45,15 @@ test('long bubbles stay close to round while preserving a readable minimum size'
 
 test('title length boundaries keep the minimum readable font size', () => {
   const boundaries: [number, number][] = [
-    [1, 20],
-    [4, 20],
-    [5, 18],
-    [12, 18],
-    [13, 16],
-    [24, 16],
-    [25, 16],
-    [39, 16],
-    [40, 16],
+    [1, 18],
+    [4, 18],
+    [5, 16],
+    [12, 16],
+    [13, 13],
+    [24, 13],
+    [25, 13],
+    [39, 13],
+    [40, 13],
   ];
 
   for (const [visualLength, expectedFontSize] of boundaries) {
@@ -72,8 +72,8 @@ test('title length boundaries keep the minimum readable font size', () => {
 test('bubble typography caps font scaling and constrains time to one tail-ellipsized line', () => {
   const typography = getReminderBubbleTypography(112, 112, 8);
 
-  assert.equal(typography.titleMaxFontSizeMultiplier, 1.2);
-  assert.equal(typography.timeMaxFontSizeMultiplier, 1.2);
+  assert.equal(typography.titleMaxFontSizeMultiplier, 1.3);
+  assert.equal(typography.timeMaxFontSizeMultiplier, 1.3);
   assert.equal(typography.timeLineCount, 1);
   assert.equal(typography.timeEllipsizeMode, 'tail');
 });
@@ -133,26 +133,33 @@ test('two-tier density tightens bubble dimensions and padding for 7 to 12 items 
 test('narrow 360dp boards with enlarged font scale (1.2x-1.3x) prevent vertical text clipping', () => {
   for (const density of ['spacious', 'compact'] as const) {
     for (const visualLength of [3, 8, 16, 28]) {
-      const scaled12 = getReminderBubbleDimensions(visualLength, 360, 513, undefined, 1.2, density);
-      const scaled13 = getReminderBubbleDimensions(visualLength, 360, 513, undefined, 1.3, density);
-      const typography = getReminderBubbleTypography(
-        scaled12.width,
-        scaled12.height,
-        visualLength,
-        density,
-      );
-      const requiredTextHeight =
-        typography.titleLineCount * typography.titleLineHeight * MAX_BUBBLE_FONT_SCALE +
-        typography.timeMarginTop +
-        (typography.timeFontSize + 4) * MAX_BUBBLE_FONT_SCALE;
-      const availableInnerHeight = scaled12.height - typography.bubblePadding * 2;
+      for (const fontScale of [1.2, 1.3]) {
+        const dimensions = getReminderBubbleDimensions(
+          visualLength,
+          360,
+          513,
+          undefined,
+          fontScale,
+          density,
+        );
+        const typography = getReminderBubbleTypography(
+          dimensions.width,
+          dimensions.height,
+          visualLength,
+          density,
+        );
+        const requiredTextHeight =
+          typography.titleLineCount * typography.titleLineHeight * fontScale +
+          typography.timeMarginTop +
+          (typography.timeFontSize + 4) * fontScale;
+        const availableInnerHeight = dimensions.height - typography.bubblePadding * 2;
 
-      assert.deepEqual(scaled13, scaled12);
-      assert.ok(
-        availableInnerHeight >= requiredTextHeight,
-        `${density} len=${visualLength}: inner=${availableInnerHeight} < text=${requiredTextHeight}`,
-      );
-      assert.ok(scaled12.width / scaled12.height <= 1.15);
+        assert.ok(
+          availableInnerHeight >= requiredTextHeight,
+          `${density} len=${visualLength} scale=${fontScale}: inner=${availableInnerHeight} < text=${requiredTextHeight}`,
+        );
+        assert.ok(dimensions.width / dimensions.height <= 1.15);
+      }
     }
   }
 });

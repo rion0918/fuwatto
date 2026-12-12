@@ -48,3 +48,22 @@ test('IME-safe title keeps manual text native and remounts only for explicit rep
   expect(view.getByText('0 / 40')).toBeTruthy();
   expect(onTextChange).toHaveBeenLastCalledWith('');
 });
+
+test('title label and input keep body-sized text with system font scaling enabled', async () => {
+  const view = await render(
+    <ImeSafeReminderTitleInput
+      accessibilityLabel="リマインダーのタイトル"
+      label="タイトル"
+      placeholder="例: 牛乳を買う"
+    />,
+  );
+
+  const input = view.getByLabelText('リマインダーのタイトル');
+  expect(view.getByText('タイトル')).toHaveStyle({
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '500',
+  });
+  expect(input).toHaveStyle({ fontSize: 15, lineHeight: 22, fontWeight: '500' });
+  expect(input.props.allowFontScaling).not.toBe(false);
+});

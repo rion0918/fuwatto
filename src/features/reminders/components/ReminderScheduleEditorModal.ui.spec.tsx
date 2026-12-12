@@ -76,9 +76,20 @@ describe('ReminderScheduleEditorModal', () => {
       />,
     );
 
-    expect(view.getByLabelText('日時変更を完了')).toHaveStyle({
+    const completeButton = view.getByLabelText('日時変更を完了');
+    expect(completeButton).toHaveStyle({
       backgroundColor: palette.ink,
       minHeight: 54,
+    });
+    expect(view.getByText('日時を変更')).toHaveStyle({
+      fontSize: 16,
+      lineHeight: 22,
+      fontWeight: '600',
+    });
+    expect(within(view.getByLabelText('時刻を変更')).getByText('14:00')).toHaveStyle({
+      fontSize: 26,
+      lineHeight: 32,
+      fontWeight: '600',
     });
   });
 
