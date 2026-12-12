@@ -37,10 +37,10 @@ export type WidgetLayoutPlan = {
   queueRows: WidgetReminderLayout[];
 };
 
-export const WIDGET_SURFACE_PADDING = 18;
+export const WIDGET_SURFACE_PADDING = 20;
 export const WIDGET_MAX_VISIBLE_REMINDERS = 8;
 export const WIDGET_QUEUE_ROW_HEIGHT = 48;
-const WIDGET_QUEUE_GAP = 4;
+const WIDGET_QUEUE_GAP = 2;
 
 function makeRect(left: number, top: number, width: number, height: number): WidgetRect {
   return { left, top, width, height, right: left + width, bottom: top + height };
@@ -95,38 +95,40 @@ export function getWidgetLayoutPlan(
     : [];
   const mode = getWidgetDisplayMode(widgetWidth, widgetHeight);
   const compact = mode === 'compact';
-  const padding = compact ? 12 : WIDGET_SURFACE_PADDING;
+  const padding = compact ? 14 : WIDGET_SURFACE_PADDING;
   const width = Math.max(0, widgetWidth - padding * 2);
-  const header = makeRect(padding, padding, width, compact ? 18 : 24);
-  const addHeight = compact ? 48 : 54;
-  const footerTop = widgetHeight - padding - addHeight;
-  const addWidth = pastReminderCount > 0 ? addHeight : width;
-  const addButton = makeRect(padding + width - addWidth, footerTop, addWidth, addHeight);
+  const footerHeight = 48;
+  const bottomInset = compact ? 6 : 10;
+  const footerTop = widgetHeight - bottomInset - footerHeight;
+  const addSize = 48;
+  const addRightInset = Math.max(6, padding - 10);
+  const addButton = makeRect(widgetWidth - addRightInset - addSize, footerTop, addSize, addSize);
+  const header = makeRect(padding, compact ? 10 : 16, width, compact ? 16 : 20);
   const pastSummary =
     pastReminderCount > 0
       ? {
-          ...makeRect(padding, footerTop, Math.max(0, width - addWidth - 8), addHeight),
+          ...makeRect(padding, footerTop, Math.max(0, addButton.left - padding - 8), footerHeight),
           count: pastReminderCount,
         }
       : null;
-  const contentTop = header.bottom + (compact ? (summarizeAllDay ? 0 : 6) : 10);
-  const contentBottom = addButton.top - 8;
+  const contentTop = heroReminder ? (compact ? 14 : 24) : header.bottom + 8;
+  const contentBottom = footerTop - 8;
   const hero = heroReminder
     ? {
-        ...makeRect(padding, contentTop, width, compact ? 64 : 92),
+        ...makeRect(padding, contentTop, width, compact ? 64 : 74),
         reminderId: heroReminder.id,
       }
     : null;
   const allDaySummary =
     summarizeAllDay && hero
       ? {
-          ...makeRect(padding, hero.bottom + (compact ? 0 : 8), width, compact ? 18 : 24),
+          ...makeRect(padding, hero.bottom + (compact ? 0 : 4), width, compact ? 18 : 22),
           text: `今日の終日：${todayAllDay[0].title}${todayAllDay.length > 1 ? ` ほか${todayAllDay.length - 1}件` : ''}`,
         }
       : null;
   const contentEnd = allDaySummary ?? hero;
   const queueTop = contentEnd
-    ? Math.min(contentBottom, contentEnd.bottom + (compact ? 4 : 8))
+    ? Math.min(contentBottom, contentEnd.bottom + (compact ? 6 : 24))
     : contentTop;
   const queueBounds = makeRect(padding, queueTop, width, Math.max(0, contentBottom - queueTop));
   const capacity = Math.max(

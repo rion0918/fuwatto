@@ -9,7 +9,12 @@ import {
 
 import type { AppTheme } from '../constants/colors';
 import { formatReminderBubbleDateTime } from '../features/reminders/utils/reminderDateFormat';
-import { getWidgetTheme, type WidgetThemeTokens } from './widgetColors';
+import {
+  getWidgetTheme,
+  WIDGET_READING_SWEEP_STOPS,
+  WIDGET_READING_SWEEP_VECTOR,
+  type WidgetThemeTokens,
+} from './widgetColors';
 import type { WidgetReminder } from './widgetReminderSnapshot';
 import {
   getWidgetLayoutPlan,
@@ -36,6 +41,77 @@ type PopReminderWidgetProps = {
 // Existing installed widgets can still dispatch this action until their next refresh.
 export const WIDGET_DELETE_REMINDER_ACTION = 'DELETE_REMINDER';
 
+function makeWidgetGlassTimelineSvg(
+  width: number,
+  height: number,
+  theme: WidgetThemeTokens,
+  axisX: number,
+  heroNodeY: number | null,
+  queueNodeYs: number[],
+) {
+  const w = Math.max(48, Math.round(width));
+  const h = Math.max(48, Math.round(height));
+  const mistRgb = theme.readingMist.slice(0, 7);
+  const mistAlpha = Number.parseInt(theme.readingMist.slice(7, 9), 16) / 255;
+
+  const railStartY = heroNodeY !== null ? Math.round(heroNodeY + 13) : null;
+  const railEndY = queueNodeYs.length > 0 ? Math.round(queueNodeYs[queueNodeYs.length - 1]) : null;
+  const timelineRail =
+    railStartY !== null && railEndY !== null && railEndY > railStartY
+      ? `<rect x="${(axisX - 0.65).toFixed(2)}" y="${railStartY}" width="1.3" height="${railEndY - railStartY}" rx="0.65" fill="url(#axisGrad)"/>`
+      : '';
+  const queueDots = queueNodeYs
+    .map(
+      (y) =>
+        `<circle cx="${axisX}" cy="${Math.round(y)}" r="3.4" fill="${mistRgb}" fill-opacity="0.92" stroke="${theme.heroTimeText}" stroke-opacity="0.48" stroke-width="1.15"/>`,
+    )
+    .join('');
+
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`,
+    '<defs>',
+    '<linearGradient id="rimStroke" x1="0%" y1="0%" x2="100%" y2="100%">',
+    `<stop offset="0%" stop-color="${theme.glassRimHighlight}" stop-opacity="0.95"/>`,
+    `<stop offset="24%" stop-color="${theme.glassRimHighlight}" stop-opacity="0.28"/>`,
+    `<stop offset="60%" stop-color="${theme.glassRimTint}" stop-opacity="0.40"/>`,
+    `<stop offset="100%" stop-color="${theme.glassRimHighlight}" stop-opacity="0.78"/>`,
+    '</linearGradient>',
+    '<linearGradient id="topGleam" x1="0%" y1="0%" x2="0%" y2="100%">',
+    '<stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.48"/>',
+    '<stop offset="40%" stop-color="#FFFFFF" stop-opacity="0.10"/>',
+    '<stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>',
+    '</linearGradient>',
+    `<linearGradient id="readingSweep" x1="${Math.round(WIDGET_READING_SWEEP_VECTOR.x1 * 100)}%" y1="${Math.round(WIDGET_READING_SWEEP_VECTOR.y1 * 100)}%" x2="${Math.round(WIDGET_READING_SWEEP_VECTOR.x2 * 100)}%" y2="${Math.round(WIDGET_READING_SWEEP_VECTOR.y2 * 100)}%">`,
+    ...WIDGET_READING_SWEEP_STOPS.map(
+      ([offset, factor]) =>
+        `<stop offset="${Math.round(offset * 100)}%" stop-color="${mistRgb}" stop-opacity="${(mistAlpha * factor).toFixed(2)}"/>`,
+    ),
+    '</linearGradient>',
+    '<radialGradient id="tintTL" cx="10%" cy="10%" r="54%">',
+    `<stop offset="0%" stop-color="${theme.ambientPrimary}" stop-opacity="0.30"/>`,
+    `<stop offset="100%" stop-color="${theme.ambientPrimary}" stop-opacity="0"/>`,
+    '</radialGradient>',
+    '<radialGradient id="tintBR" cx="92%" cy="90%" r="58%">',
+    `<stop offset="0%" stop-color="${theme.ambientSecondary}" stop-opacity="0.26"/>`,
+    `<stop offset="100%" stop-color="${theme.ambientSecondary}" stop-opacity="0"/>`,
+    '</radialGradient>',
+    '<linearGradient id="axisGrad" x1="0%" y1="0%" x2="0%" y2="100%">',
+    `<stop offset="0%" stop-color="${theme.heroTimeText}" stop-opacity="0.58"/>`,
+    `<stop offset="55%" stop-color="${theme.secondaryText}" stop-opacity="0.34"/>`,
+    `<stop offset="100%" stop-color="${theme.secondaryText}" stop-opacity="0.18"/>`,
+    '</linearGradient>',
+    '</defs>',
+    `<rect x="0.75" y="0.75" width="${w - 1.5}" height="${h - 1.5}" rx="27.25" ry="27.25" fill="url(#tintTL)"/>`,
+    `<rect x="0.75" y="0.75" width="${w - 1.5}" height="${h - 1.5}" rx="27.25" ry="27.25" fill="url(#tintBR)"/>`,
+    `<rect x="0.75" y="0.75" width="${w - 1.5}" height="${h - 1.5}" rx="27.25" ry="27.25" fill="url(#readingSweep)"/>`,
+    `<rect x="1" y="1" width="${w - 2}" height="${Math.round(h * 0.14)}" rx="27" ry="27" fill="url(#topGleam)"/>`,
+    timelineRail,
+    queueDots,
+    `<rect x="0.75" y="0.75" width="${w - 1.5}" height="${h - 1.5}" rx="27.25" ry="27.25" fill="none" stroke="url(#rimStroke)" stroke-width="1.15"/>`,
+    '</svg>',
+  ].join('');
+}
+
 function widgetGradient(gradient: {
   from: string;
   to: string;
@@ -51,12 +127,10 @@ function widgetGradient(gradient: {
 function WidgetHeader({
   layout,
   mode,
-  hasReminders,
   theme,
 }: {
   layout: WidgetRect;
   mode: WidgetDisplayMode;
-  hasReminders: boolean;
   theme: WidgetThemeTokens;
 }) {
   const typography = getWidgetTypography(mode);
@@ -69,32 +143,25 @@ function WidgetHeader({
         marginLeft: layout.left,
         flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'space-between',
       }}
     >
+      <ImageWidget
+        image={WIDGET_GLASS_BUBBLE}
+        imageWidth={18}
+        imageHeight={18}
+        style={{ width: 18, height: 18, marginRight: 7 }}
+      />
       <TextWidget
         text="ふわっと。"
         style={{
           fontFamily: WIDGET_FONT_FAMILY,
           fontSize: typography.headerFontSize,
-          fontWeight: '700',
-          color: theme.primaryText as ColorProp,
+          fontWeight: '500',
+          color: theme.secondaryText as ColorProp,
         }}
         maxLines={1}
         allowFontScaling={false}
       />
-      {hasReminders ? (
-        <TextWidget
-          text="次のリマインド"
-          style={{
-            fontFamily: WIDGET_FONT_FAMILY,
-            fontSize: typography.labelFontSize,
-            color: theme.secondaryText as ColorProp,
-          }}
-          maxLines={1}
-          allowFontScaling={false}
-        />
-      ) : null}
     </FlexWidget>
   );
 }
@@ -114,6 +181,7 @@ function ReminderRow({
 }) {
   const typography = getWidgetTypography(mode);
   const timeText = formatReminderBubbleDateTime(reminder.targetAt, new Date(), reminder.allDay);
+  const railColumnWidth = 28;
   if (!highlighted) {
     return (
       <FlexWidget
@@ -124,8 +192,6 @@ function ReminderRow({
           marginLeft: layout.left,
           flexDirection: 'row',
           alignItems: 'center',
-          borderTopWidth: 1,
-          borderTopColor: theme.accentSoft as ColorProp,
         }}
         clickAction="OPEN_URI"
         clickActionData={{
@@ -133,24 +199,26 @@ function ReminderRow({
         }}
         accessibilityLabel={`${reminder.title}、${timeText}、詳細を開く`}
       >
-        <TextWidget
-          text={timeText}
-          style={{
-            width: Math.round(layout.width * 0.44),
-            fontFamily: WIDGET_FONT_FAMILY,
-            fontSize: typography.queueTimeFontSize,
-            color: theme.secondaryText as ColorProp,
-            marginRight: 8,
-          }}
-          maxLines={1}
-          truncate="END"
-          allowFontScaling={false}
-        />
-        <FlexWidget style={{ flex: 1 }}>
+        <FlexWidget style={{ width: railColumnWidth, height: layout.height }} />
+        <FlexWidget style={{ flex: 1, justifyContent: 'center' }}>
+          <TextWidget
+            text={timeText}
+            style={{
+              width: 'match_parent',
+              fontFamily: WIDGET_FONT_FAMILY,
+              fontSize: 11.5,
+              fontWeight: '500',
+              color: theme.secondaryText as ColorProp,
+            }}
+            maxLines={1}
+            truncate="END"
+            allowFontScaling={false}
+          />
           <TextWidget
             text={reminder.title}
             style={{
               width: 'match_parent',
+              marginTop: 1,
               fontFamily: WIDGET_FONT_FAMILY,
               fontSize: typography.queueTitleFontSize,
               fontWeight: '500',
@@ -172,10 +240,7 @@ function ReminderRow({
         marginTop: layout.top,
         marginLeft: layout.left,
         flexDirection: 'row',
-        alignItems: 'center',
-        borderRadius: 12,
-        borderTopWidth: highlighted ? 0 : 1,
-        borderTopColor: theme.accentSoft as ColorProp,
+        alignItems: 'flex-start',
       }}
       clickAction="OPEN_URI"
       clickActionData={{ uri: `popreminder://?action=view&id=${encodeURIComponent(reminder.id)}` }}
@@ -183,46 +248,47 @@ function ReminderRow({
     >
       <FlexWidget
         style={{
-          flex: 1,
-          justifyContent: 'center',
-          paddingRight: typography.bubbleSize ? 8 : 0,
+          width: railColumnWidth,
+          paddingTop: 2,
+          alignItems: 'flex-start',
         }}
       >
-        <TextWidget
-          text={reminder.title}
-          style={{
-            width: 'match_parent',
-            fontFamily: WIDGET_FONT_FAMILY,
-            fontSize: typography.titleFontSize,
-            fontWeight: '700',
-            color: theme.primaryText as ColorProp,
-          }}
-          truncate="END"
-          maxLines={typography.titleLines}
-          allowFontScaling={false}
-        />
-        <TextWidget
-          text={timeText}
-          style={{
-            width: 'match_parent',
-            marginTop: 4,
-            fontFamily: WIDGET_FONT_FAMILY,
-            fontSize: typography.timeFontSize,
-            color: theme.primaryText as ColorProp,
-          }}
-          truncate="END"
-          maxLines={1}
-          allowFontScaling={false}
-        />
-      </FlexWidget>
-      {typography.bubbleSize > 0 ? (
         <ImageWidget
           image={WIDGET_GLASS_BUBBLE}
           imageWidth={typography.bubbleSize}
           imageHeight={typography.bubbleSize}
           style={{ width: typography.bubbleSize, height: typography.bubbleSize }}
         />
-      ) : null}
+      </FlexWidget>
+      <FlexWidget style={{ flex: 1, justifyContent: 'flex-start' }}>
+        <TextWidget
+          text={timeText}
+          style={{
+            width: 'match_parent',
+            fontFamily: WIDGET_FONT_FAMILY,
+            fontSize: typography.timeFontSize,
+            fontWeight: '600',
+            color: theme.heroTimeText as ColorProp,
+          }}
+          truncate="END"
+          maxLines={1}
+          allowFontScaling={false}
+        />
+        <TextWidget
+          text={reminder.title}
+          style={{
+            width: 'match_parent',
+            marginTop: 4,
+            fontFamily: WIDGET_FONT_FAMILY,
+            fontSize: mode === 'compact' ? 19 : 22,
+            fontWeight: '600',
+            color: theme.primaryText as ColorProp,
+          }}
+          truncate="END"
+          maxLines={typography.titleLines}
+          allowFontScaling={false}
+        />
+      </FlexWidget>
     </FlexWidget>
   );
 }
@@ -244,6 +310,7 @@ function EmptyState({ bounds, theme }: { bounds: WidgetRect; theme: WidgetThemeT
         style={{
           fontFamily: WIDGET_FONT_FAMILY,
           fontSize: 14,
+          fontWeight: '500',
           color: theme.primaryText as ColorProp,
           textAlign: 'center',
         }}
@@ -254,28 +321,18 @@ function EmptyState({ bounds, theme }: { bounds: WidgetRect; theme: WidgetThemeT
   );
 }
 
-function AddReminderButton({
-  layout,
-  mode,
-  theme,
-}: {
-  layout: WidgetRect;
-  mode: WidgetDisplayMode;
-  theme: WidgetThemeTokens;
-}) {
-  const radius = layout.height / 2;
-  const showLabel = layout.width >= 100;
+function AddReminderButton({ layout, theme }: { layout: WidgetRect; theme: WidgetThemeTokens }) {
+  const circleSize = 28;
+  const iconSize = 17;
   return (
-    <OverlapWidget
+    <FlexWidget
       style={{
         width: layout.width,
         height: layout.height,
         marginTop: layout.top,
         marginLeft: layout.left,
-        borderRadius: radius,
-        borderWidth: 1,
-        borderColor: theme.addButtonBorder as ColorProp,
-        backgroundGradient: widgetGradient(theme.addButtonGradient),
+        alignItems: 'center',
+        justifyContent: 'center',
       }}
       clickAction="OPEN_URI"
       clickActionData={{ uri: 'popreminder://?action=add' }}
@@ -283,45 +340,22 @@ function AddReminderButton({
     >
       <FlexWidget
         style={{
-          width: 'match_parent',
-          height: 'match_parent',
-          flexDirection: 'row',
+          width: circleSize,
+          height: circleSize,
+          borderRadius: circleSize / 2,
+          borderWidth: 1,
+          borderColor: theme.addButtonBorder as ColorProp,
+          backgroundGradient: widgetGradient(theme.addButtonGradient),
           alignItems: 'center',
           justifyContent: 'center',
         }}
       >
         <SvgWidget
-          svg={`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="${theme.addButtonText}" stroke-width="2.5" stroke-linecap="round"/></svg>`}
-          style={{ width: 24, height: 24, marginRight: showLabel ? 6 : 0 }}
+          svg={`<svg xmlns="http://www.w3.org/2000/svg" width="${iconSize}" height="${iconSize}" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12" fill="none" stroke="${theme.addButtonText}" stroke-width="1.7" stroke-linecap="round"/></svg>`}
+          style={{ width: iconSize, height: iconSize }}
         />
-        {showLabel ? (
-          <TextWidget
-            text="追加する"
-            style={{
-              fontFamily: WIDGET_FONT_FAMILY,
-              fontSize: getWidgetTypography(mode).addFontSize,
-              fontWeight: '600',
-              color: theme.addButtonText as ColorProp,
-            }}
-            maxLines={1}
-            allowFontScaling={false}
-          />
-        ) : null}
       </FlexWidget>
-      {showLabel ? (
-        <FlexWidget
-          style={{
-            width: layout.width - 4,
-            height: layout.height - 4,
-            marginTop: 2,
-            marginLeft: 2,
-            borderRadius: radius - 2,
-            borderWidth: 1,
-            borderColor: theme.addButtonBorder as ColorProp,
-          }}
-        />
-      ) : null}
-    </OverlapWidget>
+    </FlexWidget>
   );
 }
 
@@ -340,37 +374,34 @@ export function PopReminderWidget({
     pastReminderCount,
   );
   const colors = getWidgetTheme(theme);
+  const typography = getWidgetTypography(plan.mode);
   const remindersById = new Map(reminders.map((reminder) => [reminder.id, reminder]));
   const rows = plan.hero ? [plan.hero, ...plan.queueRows] : [];
+  const axisX = Math.round((plan.hero?.left ?? 20) + typography.bubbleSize / 2);
+  const heroNodeY = plan.hero ? plan.hero.top + 2 + typography.bubbleSize / 2 : null;
+  const queueNodeYs = plan.queueRows.map((row) => row.top + row.height / 2);
   return (
     <OverlapWidget
       style={{
         width: 'match_parent',
         height: 'match_parent',
-        borderRadius: 24,
-        borderWidth: 1,
-        borderColor: colors.surfaceBorder as ColorProp,
+        borderRadius: 28,
         backgroundGradient: widgetGradient(colors.surfaceGradient),
         overflow: 'hidden',
       }}
     >
-      <FlexWidget
-        style={{
-          width: widgetWidth - 6,
-          height: widgetHeight - 6,
-          marginLeft: 3,
-          marginTop: 3,
-          borderRadius: 21,
-          borderWidth: 1,
-          borderColor: colors.heroBorder as ColorProp,
-        }}
+      <SvgWidget
+        svg={makeWidgetGlassTimelineSvg(
+          widgetWidth,
+          widgetHeight,
+          colors,
+          axisX,
+          heroNodeY,
+          queueNodeYs,
+        )}
+        style={{ width: 'match_parent', height: 'match_parent' }}
       />
-      <WidgetHeader
-        layout={plan.header}
-        mode={plan.mode}
-        hasReminders={Boolean(plan.hero)}
-        theme={colors}
-      />
+      {!plan.hero ? <WidgetHeader layout={plan.header} mode={plan.mode} theme={colors} /> : null}
       {rows.map((layout, index) => {
         const reminder = remindersById.get(layout.reminderId);
         return reminder ? (
@@ -387,10 +418,10 @@ export function PopReminderWidget({
       {plan.allDaySummary ? (
         <FlexWidget
           style={{
-            width: plan.allDaySummary.width,
+            width: plan.allDaySummary.width - 28,
             height: plan.allDaySummary.height,
             marginTop: plan.allDaySummary.top,
-            marginLeft: plan.allDaySummary.left,
+            marginLeft: plan.allDaySummary.left + 28,
             justifyContent: 'center',
           }}
         >
@@ -400,7 +431,7 @@ export function PopReminderWidget({
             style={{
               width: 'match_parent',
               fontFamily: WIDGET_FONT_FAMILY,
-              fontSize: getWidgetTypography(plan.mode).queueTimeFontSize,
+              fontSize: typography.queueTimeFontSize,
               color: colors.secondaryText as ColorProp,
             }}
             maxLines={1}
@@ -417,11 +448,7 @@ export function PopReminderWidget({
             height: plan.pastSummary.height,
             marginTop: plan.pastSummary.top,
             marginLeft: plan.pastSummary.left,
-            borderRadius: 18,
-            borderWidth: 1,
-            borderColor: colors.surfaceBorder as ColorProp,
             justifyContent: 'center',
-            paddingHorizontal: 10,
           }}
           clickAction="OPEN_URI"
           clickActionData={{ uri: 'popreminder://?action=past' }}
@@ -431,8 +458,9 @@ export function PopReminderWidget({
             text={`過ぎた予定  ${plan.pastSummary.count}件 ›`}
             style={{
               fontFamily: WIDGET_FONT_FAMILY,
-              fontSize: 13,
-              color: colors.secondaryText as ColorProp,
+              fontSize: 12,
+              fontWeight: '500',
+              color: colors.primaryText as ColorProp,
             }}
             maxLines={1}
             truncate="END"
@@ -440,7 +468,7 @@ export function PopReminderWidget({
           />
         </FlexWidget>
       ) : null}
-      <AddReminderButton layout={plan.addButton} mode={plan.mode} theme={colors} />
+      <AddReminderButton layout={plan.addButton} theme={colors} />
     </OverlapWidget>
   );
 }

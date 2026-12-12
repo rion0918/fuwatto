@@ -59,96 +59,94 @@ function ReminderPreview({
             top: layout.top,
             width: layout.width,
             height: layout.height,
-            borderTopWidth: 1,
-            borderTopColor: theme.accentSoft,
           },
         ]}
       >
-        <Text
-          numberOfLines={1}
-          allowFontScaling={false}
-          style={{
-            width: Math.round(layout.width * 0.44),
-            marginRight: 8,
-            fontFamily: WIDGET_FONT_FAMILY,
-            fontSize: typography.queueTimeFontSize,
-            color: theme.secondaryText,
-          }}
-        >
-          {timeText}
-        </Text>
-        <Text
-          numberOfLines={1}
-          allowFontScaling={false}
-          style={{
-            flex: 1,
-            fontFamily: WIDGET_FONT_FAMILY,
-            fontSize: typography.queueTitleFontSize,
-            fontWeight: '500',
-            color: theme.primaryText,
-          }}
-        >
-          {reminder.title}
-        </Text>
+        <View style={styles.railSlot}>
+          <View
+            style={[
+              styles.timelineDot,
+              { borderColor: theme.heroTimeText, backgroundColor: theme.readingMist },
+            ]}
+          />
+        </View>
+        <View style={{ flex: 1, justifyContent: 'center' }}>
+          <Text
+            numberOfLines={1}
+            allowFontScaling={false}
+            style={{
+              fontFamily: WIDGET_FONT_FAMILY,
+              fontSize: 11.5,
+              fontWeight: '500',
+              color: theme.secondaryText,
+            }}
+          >
+            {timeText}
+          </Text>
+          <Text
+            numberOfLines={1}
+            allowFontScaling={false}
+            style={{
+              marginTop: 1,
+              fontFamily: WIDGET_FONT_FAMILY,
+              fontSize: typography.queueTitleFontSize,
+              fontWeight: '500',
+              color: theme.primaryText,
+            }}
+          >
+            {reminder.title}
+          </Text>
+        </View>
       </View>
     );
   }
   return (
     <View
       style={[
-        styles.row,
+        styles.heroRow,
         {
           left: layout.left,
           top: layout.top,
           width: layout.width,
           height: layout.height,
-          borderTopWidth: highlighted ? 0 : 1,
-          borderTopColor: theme.accentSoft,
         },
       ]}
     >
-      <View
-        style={{
-          flex: 1,
-          minWidth: 0,
-          justifyContent: 'center',
-          paddingRight: typography.bubbleSize ? 8 : 0,
-        }}
-      >
-        <Text
-          numberOfLines={typography.titleLines}
-          ellipsizeMode="tail"
-          allowFontScaling={false}
-          style={{
-            fontFamily: WIDGET_FONT_FAMILY,
-            fontSize: typography.titleFontSize,
-            fontWeight: '700',
-            color: theme.primaryText,
-          }}
-        >
-          {reminder.title}
-        </Text>
-        <Text
-          numberOfLines={1}
-          ellipsizeMode="tail"
-          allowFontScaling={false}
-          style={{
-            marginTop: 4,
-            fontFamily: WIDGET_FONT_FAMILY,
-            fontSize: typography.timeFontSize,
-            color: theme.primaryText,
-          }}
-        >
-          {timeText}
-        </Text>
-      </View>
-      {typography.bubbleSize > 0 ? (
+      <View style={{ width: 28, paddingTop: 2 }}>
         <Image
           source={WIDGET_GLASS_BUBBLE}
           style={{ width: typography.bubbleSize, height: typography.bubbleSize }}
           accessible={false}
         />
-      ) : null}
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text
+          numberOfLines={1}
+          allowFontScaling={false}
+          style={{
+            fontFamily: WIDGET_FONT_FAMILY,
+            fontSize: typography.timeFontSize,
+            fontWeight: '600',
+            color: theme.heroTimeText,
+          }}
+        >
+          {timeText}
+        </Text>
+        <Text
+          numberOfLines={typography.titleLines}
+          ellipsizeMode="tail"
+          allowFontScaling={false}
+          style={{
+            marginTop: 4,
+            fontFamily: WIDGET_FONT_FAMILY,
+            fontSize: mode === 'compact' ? 19 : 22,
+            fontWeight: '600',
+            color: theme.primaryText,
+          }}
+        >
+          {reminder.title}
+        </Text>
+      </View>
     </View>
   );
 }
@@ -171,6 +169,13 @@ export function PopReminderWidgetPreview({
   const typography = getWidgetTypography(plan.mode);
   const remindersById = new Map(reminders.map((reminder) => [reminder.id, reminder]));
   const rows = plan.hero ? [plan.hero, ...plan.queueRows] : [];
+  const axisX = Math.round((plan.hero?.left ?? 20) + typography.bubbleSize / 2);
+  const railTop = plan.hero ? plan.hero.top + 2 + typography.bubbleSize + 3 : null;
+  const railBottom =
+    plan.queueRows.length > 0
+      ? plan.queueRows[plan.queueRows.length - 1].top +
+        plan.queueRows[plan.queueRows.length - 1].height / 2
+      : null;
   return (
     <View
       testID={`widget-surface-${theme}`}
@@ -185,44 +190,57 @@ export function PopReminderWidgetPreview({
         end={{ x: 1, y: 1 }}
         style={StyleSheet.absoluteFill}
       />
-      <View style={[styles.rim, { borderColor: colors.heroBorder }]} />
-      <View
-        style={[
-          styles.header,
-          {
-            left: plan.header.left,
-            top: plan.header.top,
-            width: plan.header.width,
-            height: plan.header.height,
-          },
-        ]}
-      >
-        <Text
-          numberOfLines={1}
-          allowFontScaling={false}
+      <LinearGradient
+        pointerEvents="none"
+        colors={['rgba(255,255,255,0.44)', 'rgba(255,255,255,0.08)', 'rgba(255,255,255,0)']}
+        start={{ x: 0.5, y: 0 }}
+        end={{ x: 0.5, y: 0.16 }}
+        style={StyleSheet.absoluteFill}
+      />
+      {railTop !== null && railBottom !== null && railBottom > railTop ? (
+        <View
           style={{
-            fontFamily: WIDGET_FONT_FAMILY,
-            fontSize: typography.headerFontSize,
-            fontWeight: '700',
-            color: colors.primaryText,
+            position: 'absolute',
+            left: axisX - 0.5,
+            top: railTop,
+            width: 1,
+            height: railBottom - railTop,
+            backgroundColor: colors.secondaryText,
+            opacity: 0.28,
           }}
+        />
+      ) : null}
+      {!plan.hero ? (
+        <View
+          style={[
+            styles.header,
+            {
+              left: plan.header.left,
+              top: plan.header.top,
+              width: plan.header.width,
+              height: plan.header.height,
+            },
+          ]}
         >
-          ふわっと。
-        </Text>
-        {plan.hero ? (
+          <Image
+            source={WIDGET_GLASS_BUBBLE}
+            style={{ width: 18, height: 18, marginRight: 7 }}
+            accessible={false}
+          />
           <Text
             numberOfLines={1}
             allowFontScaling={false}
             style={{
               fontFamily: WIDGET_FONT_FAMILY,
-              fontSize: typography.labelFontSize,
+              fontSize: typography.headerFontSize,
+              fontWeight: '500',
               color: colors.secondaryText,
             }}
           >
-            次のリマインド
+            ふわっと。
           </Text>
-        ) : null}
-      </View>
+        </View>
+      ) : null}
       {rows.map((layout, index) => {
         const reminder = remindersById.get(layout.reminderId);
         return reminder ? (
@@ -240,9 +258,9 @@ export function PopReminderWidgetPreview({
         <View
           style={{
             position: 'absolute',
-            left: plan.allDaySummary.left,
+            left: plan.allDaySummary.left + 28,
             top: plan.allDaySummary.top,
-            width: plan.allDaySummary.width,
+            width: plan.allDaySummary.width - 28,
             height: plan.allDaySummary.height,
             justifyContent: 'center',
           }}
@@ -279,6 +297,7 @@ export function PopReminderWidgetPreview({
             style={{
               fontFamily: WIDGET_FONT_FAMILY,
               fontSize: 14,
+              fontWeight: '500',
               color: colors.primaryText,
               textAlign: 'center',
             }}
@@ -296,17 +315,18 @@ export function PopReminderWidgetPreview({
             top: plan.pastSummary.top,
             width: plan.pastSummary.width,
             height: plan.pastSummary.height,
-            borderRadius: 18,
-            borderWidth: 1,
-            borderColor: colors.surfaceBorder,
             justifyContent: 'center',
-            paddingHorizontal: 10,
           }}
         >
           <Text
             numberOfLines={1}
             allowFontScaling={false}
-            style={{ fontFamily: WIDGET_FONT_FAMILY, fontSize: 13, color: colors.secondaryText }}
+            style={{
+              fontFamily: WIDGET_FONT_FAMILY,
+              fontSize: 12,
+              fontWeight: '500',
+              color: colors.primaryText,
+            }}
           >
             {`過ぎた予定  ${plan.pastSummary.count}件 ›`}
           </Text>
@@ -315,92 +335,74 @@ export function PopReminderWidgetPreview({
       <View
         accessibilityLabel="リマインダーを追加"
         style={[
-          styles.addButton,
+          styles.addHitBox,
           {
             left: plan.addButton.left,
             top: plan.addButton.top,
             width: plan.addButton.width,
             height: plan.addButton.height,
-            borderRadius: plan.addButton.height / 2,
-            borderColor: colors.addButtonBorder,
           },
         ]}
       >
-        <LinearGradient
-          colors={[colors.addButtonGradient.from, colors.addButtonGradient.to]}
-          start={{ x: 0.5, y: 0 }}
-          end={{ x: 0.5, y: 1 }}
-          style={StyleSheet.absoluteFill}
-        />
-        {plan.addButton.width >= 100 ? (
-          <View
-            style={{
-              position: 'absolute',
-              left: 1,
-              top: 1,
-              right: 1,
-              bottom: 1,
-              borderRadius: plan.addButton.height / 2 - 2,
-              borderWidth: 1,
-              borderColor: colors.addButtonBorder,
-            }}
+        <View
+          style={{
+            width: 28,
+            height: 28,
+            borderRadius: 14,
+            borderWidth: 1,
+            borderColor: colors.addButtonBorder,
+            alignItems: 'center',
+            justifyContent: 'center',
+            overflow: 'hidden',
+          }}
+        >
+          <LinearGradient
+            colors={[colors.addButtonGradient.from, colors.addButtonGradient.to]}
+            start={{ x: 0.5, y: 0 }}
+            end={{ x: 0.5, y: 1 }}
+            style={StyleSheet.absoluteFill}
           />
-        ) : null}
-        <Ionicons
-          name="add"
-          size={24}
-          color={colors.addButtonText}
-          style={{ marginRight: plan.addButton.width < 100 ? 0 : 6 }}
-        />
-        {plan.addButton.width >= 100 ? (
-          <Text
-            allowFontScaling={false}
-            style={{
-              fontFamily: WIDGET_FONT_FAMILY,
-              fontSize: typography.addFontSize,
-              fontWeight: '600',
-              color: colors.addButtonText,
-            }}
-          >
-            追加する
-          </Text>
-        ) : null}
+          <Ionicons name="add" size={17} color={colors.addButtonText} />
+        </View>
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  surface: { position: 'relative', overflow: 'hidden', borderRadius: 24, borderWidth: 1 },
-  rim: {
-    position: 'absolute',
-    left: 3,
-    top: 3,
-    right: 3,
-    bottom: 3,
-    borderRadius: 21,
-    borderWidth: 1,
-  },
+  surface: { position: 'relative', overflow: 'hidden', borderRadius: 28, borderWidth: 1 },
   header: {
     position: 'absolute',
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+  },
+  heroRow: {
+    position: 'absolute',
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    overflow: 'hidden',
   },
   row: {
     position: 'absolute',
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 12,
     overflow: 'hidden',
   },
-  addButton: {
+  railSlot: {
+    width: 28,
+    alignItems: 'flex-start',
+    paddingLeft: 6.5,
+  },
+  timelineDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    borderWidth: 1,
+  },
+  addHitBox: {
     position: 'absolute',
-    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    overflow: 'hidden',
   },
   emptyState: { position: 'absolute', alignItems: 'center', justifyContent: 'center' },
 });
