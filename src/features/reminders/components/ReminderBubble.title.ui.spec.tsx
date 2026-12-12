@@ -3,7 +3,6 @@ import type { ComponentProps, ReactNode } from 'react';
 import { View } from 'react-native';
 
 import type { Reminder } from '../domain/reminder';
-import { resolveReminderBubbleDensity } from '../utils/reminderBubbleVisuals';
 import { ReminderBubble } from './ReminderBubble';
 import { ReminderDetailSheet } from './ReminderDetailSheet';
 
@@ -152,41 +151,34 @@ test('compact density keeps font scale cap, minimum readable font size, and sing
   });
 });
 
-test('seven short compact bubbles keep today time readable without a white pill border', async () => {
-  const density = resolveReminderBubbleDensity(7);
-  expect(density).toBe('compact');
-
-  const reminders = Array.from({ length: 7 }, (_, index) => ({
-    ...makeReminder('予定'),
-    id: `short-${index}`,
-  }));
-  const view = await render(
-    <View>
-      {reminders.map((reminder, index) => (
+test.each(['spacious', 'compact'] as const)(
+  '%s bubble date sits directly below its title without a separate pill surface',
+  async (density) => {
+    const reminder = makeReminder('予定');
+    const view = await render(
+      <View>
         <ReminderBubble
-          key={reminder.id}
           reminder={reminder}
-          index={index}
+          index={0}
           size={90}
           width={90}
           height={90}
           currentDate={new Date(2030, 4, 12, 10)}
-          compactDateLabel
+          compactDateLabel={density === 'compact'}
           density={density}
           onPress={jest.fn()}
         />
-      ))}
-    </View>,
-  );
+      </View>,
+    );
 
-  const bubbleTimes = view.getAllByText('今日 12:00');
-  expect(bubbleTimes).toHaveLength(7);
+    const bubbleTitle = view.getByText('予定');
+    const bubbleTime = view.getByText('今日 12:00');
 
-  for (const bubbleTime of bubbleTimes) {
-    expect(bubbleTime.parent).toHaveStyle({
-      paddingHorizontal: 0,
-      borderWidth: 0,
-      backgroundColor: 'transparent',
+    expect(bubbleTime.parent).toBe(bubbleTitle.parent);
+    expect(bubbleTime.parent).toHaveStyle({ alignItems: 'center' });
+    expect(bubbleTime).toHaveStyle({
+      color: 'rgba(164, 45, 55, 0.92)',
+      marginTop: density === 'compact' ? 4 : 7,
     });
-  }
-});
+  },
+);
