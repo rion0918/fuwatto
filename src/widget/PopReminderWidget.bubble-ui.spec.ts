@@ -42,17 +42,19 @@ test('widget uses a small decorative glass asset and keeps deletion in the detai
   });
 });
 
-test('header remains quiet and the bottom action opens quick add', () => {
-  assertSourceIncludes(source, [
-    /function WidgetHeader/,
-    /text="ふわっと。"/,
-    /text="次のリマインド"/,
-    /function AddReminderButton/,
-    /backgroundGradient: widgetGradient\(theme\.addButtonGradient\)/,
-    /accessibilityLabel="リマインダーを追加"/,
-    /popreminder:\/\/\?action=add/,
-    /layout=\{plan\.addButton\}/,
-  ]);
+test('header avoids duplicate headings and the subtle glass add action opens quick add', () => {
+  assertSourceContract(source, {
+    includes: [
+      /function WidgetHeader/,
+      /text="ふわっと。"/,
+      /function AddReminderButton/,
+      /backgroundGradient: widgetGradient\(theme\.addButtonGradient\)/,
+      /accessibilityLabel="リマインダーを追加"/,
+      /popreminder:\/\/\?action=add/,
+      /layout=\{plan\.addButton\}/,
+    ],
+    excludes: [/text="次のリマインド"/, /stroke-width="0\.9"/],
+  });
 });
 
 test('widget uses theme-aware lightweight material without bitmap scenery', () => {
@@ -80,10 +82,9 @@ test('empty widget keeps the same persistent quick-add action', () => {
   assertSourceIncludes(source, [
     /function EmptyState/,
     /text="これからの予定はありません"/,
-    /text="追加する"/,
     /accessibilityLabel="リマインダーを追加"/,
     /<EmptyState bounds=\{plan\.queueBounds\} theme=\{colors\} \/>/,
-    /<AddReminderButton layout=\{plan\.addButton\} mode=\{plan\.mode\} theme=\{colors\} \/>/,
+    /<AddReminderButton layout=\{plan\.addButton\} theme=\{colors\} \/>/,
   ]);
 });
 

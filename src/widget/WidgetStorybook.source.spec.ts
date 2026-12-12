@@ -13,6 +13,7 @@ const mainSource = readSource(import.meta.url, '../../.rnstorybook/main.ts');
 const indexSource = readSource(import.meta.url, '../../.rnstorybook/index.tsx');
 const previewSource = readSource(import.meta.url, './PopReminderWidgetPreview.tsx');
 const storiesSource = readSource(import.meta.url, './PopReminderWidgetPreview.stories.tsx');
+const developmentBuildQaSource = readSource(import.meta.url, '../../docs/QA_DEVELOPMENT_BUILD.md');
 
 test('Storybook is opt-in and keeps the normal Expo Router entry point unchanged', () => {
   assertSourceIncludes(packageSource, [
@@ -65,4 +66,36 @@ test('widget stories use a React Native preview backed by production widget cont
     /export const LavenderTheme/,
     /export const MintTheme/,
   ]);
+});
+
+test('Android picker preview story renders the production B widget natively', () => {
+  assertSourceIncludes(storiesSource, [
+    /AndroidWidget\.createPreview\(/,
+    /buildWidgetTree\(/,
+    /writeAsStringAsync\(/,
+    /import \{ PopReminderWidget \} from '\.\/PopReminderWidget';/,
+    /export const AndroidPickerPreview/,
+    /width: 360,\s*height: 259/,
+    /<PopReminderWidget[\s\S]*?theme="lavender"/,
+    /title: '燃えるゴミ'/,
+    /title: 'クリーニングを受け取る'/,
+  ]);
+});
+
+test('Android widget picker QA describes the current static preview evidence', () => {
+  const pickerChecklist =
+    developmentBuildQaSource.match(/#### Widget選択画面\n([\s\S]*?)\n#### /)?.[1] ?? '';
+
+  assertSourceIncludes(pickerChecklist, [
+    /配置後の表示とは別の静的画像/,
+    /ラベンダー/,
+    /予定2件の例/,
+    /泡と細い縦軸/,
+    /個別カード・削除アイコン・件数表示なし/,
+    /右下の小さな「＋」/,
+    /AndroidPickerPreview/,
+  ]);
+  assertSourceContract(pickerChecklist, {
+    excludes: [/表示／取得件数/, /削除アイコンを含む/, /右上の「＋」/],
+  });
 });

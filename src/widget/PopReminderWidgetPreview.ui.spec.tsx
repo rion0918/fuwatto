@@ -14,19 +14,19 @@ test('compact widget preview promotes the first reminder and keeps production ca
     <PopReminderWidgetPreview reminders={reminders} widgetWidth={250} widgetHeight={180} />,
   );
 
-  expect(view.getByText('ふわっと。')).toBeTruthy();
-  expect(view.getByText('次のリマインド')).toBeTruthy();
+  expect(view.queryByText('次のリマインド')).toBeNull();
   expect(view.getByText('最初の予定')).toBeTruthy();
   expect(view.queryByText('次の予定')).toBeNull();
   expect(view.queryByText('表示範囲外の予定')).toBeNull();
-  expect(view.getByText('追加する')).toBeTruthy();
+  expect(view.getByLabelText('リマインダーを追加')).toBeTruthy();
 });
 
 test('empty widget preview exposes the native widget empty state', async () => {
   const view = await render(<PopReminderWidgetPreview reminders={[]} />);
 
+  expect(view.getByText('ふわっと。')).toBeTruthy();
   expect(view.getByText('これからの予定はありません')).toBeTruthy();
-  expect(view.getByText('追加する')).toBeTruthy();
+  expect(view.getByLabelText('リマインダーを追加')).toBeTruthy();
 });
 
 test('preview accepts every persisted widget theme', async () => {

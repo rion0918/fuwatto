@@ -1,6 +1,13 @@
 import type { Meta, StoryObj } from '@storybook/react-native';
+import { useEffect, useState } from 'react';
+import { Image, Text, View } from 'react-native';
+import * as FileSystem from 'expo-file-system/legacy';
 
+import { AndroidWidget } from 'react-native-android-widget/src/AndroidWidget';
+import { buildWidgetTree } from 'react-native-android-widget/src/api/build-widget-tree';
+import { PopReminderWidget } from './PopReminderWidget';
 import { PopReminderWidgetPreview, type WidgetPreviewReminder } from './PopReminderWidgetPreview';
+import type { WidgetReminder } from './widgetReminderSnapshot';
 
 const storyToday = new Date();
 storyToday.setHours(9, 0, 0, 0);
@@ -23,6 +30,16 @@ const reminders: WidgetPreviewReminder[] = [
   { id: 'eighth', title: 'パスポートを更新する', targetAt: targetAt(14, 11) },
   { id: 'hidden', title: '表示上限の外にある予定', targetAt: targetAt(20, 12) },
 ];
+const pickerReminders: WidgetReminder[] = [
+  { id: 'picker-hero', title: '燃えるゴミ', targetAt: targetAt(1, 8), isExpired: false },
+  {
+    id: 'picker-queue',
+    title: 'クリーニングを受け取る',
+    targetAt: targetAt(1, 18),
+    isExpired: false,
+  },
+];
+const pickerPreviewDimensions = { width: 360, height: 259 };
 
 const meta = {
   title: 'Widget/Pop Reminder',
@@ -32,6 +49,62 @@ const meta = {
 export default meta;
 
 type Story = StoryObj<typeof meta>;
+
+function AndroidPickerPreviewRenderer() {
+  const [preview, setPreview] = useState<string | null>(null);
+  const [status, setStatus] = useState('Androidのネイティブ描画を生成しています');
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function generatePreview() {
+      const data = await AndroidWidget.createPreview(
+        buildWidgetTree(
+          <PopReminderWidget
+            reminders={pickerReminders}
+            theme="lavender"
+            widgetWidth={pickerPreviewDimensions.width}
+            widgetHeight={pickerPreviewDimensions.height}
+          />,
+        ),
+        pickerPreviewDimensions.width,
+        pickerPreviewDimensions.height,
+      );
+
+      if (cancelled) return;
+
+      setPreview(data.base64Image);
+      const cacheDirectory = FileSystem.cacheDirectory;
+      if (!cacheDirectory) throw new Error('Android cache directory is unavailable');
+      const outputUri = `${cacheDirectory}popreminderwidget_preview.png`;
+      await FileSystem.writeAsStringAsync(outputUri, data.base64Image, {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+
+      if (!cancelled) setStatus('Generated: cache/popreminderwidget_preview.png');
+    }
+
+    void generatePreview().catch((error: unknown) => {
+      if (!cancelled) setStatus(`生成エラー: ${String(error)}`);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  return (
+    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 }}>
+      {preview ? (
+        <Image
+          source={{ uri: `data:image/png;base64,${preview}` }}
+          style={{ width: pickerPreviewDimensions.width, height: pickerPreviewDimensions.height }}
+        />
+      ) : null}
+      <Text>{status}</Text>
+    </View>
+  );
+}
 
 export const Empty: Story = {
   args: {
@@ -143,4 +216,14 @@ export const Expired: Story = {
 
 export const MaximumCapacity: Story = {
   args: { reminders, widgetWidth: 360, widgetHeight: 840 },
+};
+
+export const AndroidPickerPreview: Story = {
+  args: {
+    reminders: pickerReminders,
+    theme: 'lavender',
+    widgetWidth: pickerPreviewDimensions.width,
+    widgetHeight: pickerPreviewDimensions.height,
+  },
+  render: () => <AndroidPickerPreviewRenderer />,
 };
