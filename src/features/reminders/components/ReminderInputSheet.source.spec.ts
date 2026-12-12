@@ -43,7 +43,8 @@ test('quick add shows a live accessible title character count from the validatio
 
 test('quick add keeps the title input at the standard body text size', () => {
   assertSourceIncludes(titleInputStylesSource, [
-    /input: \{[\s\S]*?fontSize: 15,[\s\S]*?lineHeight: 23,[\s\S]*?fontWeight: '500',/,
+    /label: \{[\s\S]*?fontSize: 12,[\s\S]*?lineHeight: 17,[\s\S]*?fontWeight: '500',/,
+    /input: \{[\s\S]*?fontSize: 15,[\s\S]*?lineHeight: 22,[\s\S]*?fontWeight: '500',/,
   ]);
 });
 
@@ -281,6 +282,21 @@ test('date chips unify active selection color with time selector lavenderDeep', 
     includes: [/border-app-lavender-deep bg-app-lavender-deep/],
     excludes: [/bg-app-sky-deep/],
   });
+});
+
+test('quick add date and time choices stay readable while honoring 1.3x system text scaling', () => {
+  assertSourceIncludes(dateChipsSource, [
+    /maxFontSizeMultiplier=\{1\.3\}/,
+    /text-\[13px\] font-semibold/,
+  ]);
+  assertSourceIncludes(timeSelectorSource, [
+    /maxFontSizeMultiplier=\{1\.3\}/,
+    /labelCompact: \{[\s\S]*fontSize: 12,[\s\S]*lineHeight: 16,[\s\S]*fontWeight: '600'/,
+    /labelRegular: \{[\s\S]*fontSize: 13,[\s\S]*lineHeight: 18,[\s\S]*fontWeight: '600'/,
+    /timeText: \{[\s\S]*fontSize: 11,[\s\S]*lineHeight: 14,[\s\S]*fontWeight: '500'/,
+  ]);
+  assert.equal(dateChipsSource.includes('allowFontScaling={false}'), false);
+  assert.equal(timeSelectorSource.includes('allowFontScaling={false}'), false);
 });
 
 test('quick add save feedback stays in flow instead of covering the title input', () => {

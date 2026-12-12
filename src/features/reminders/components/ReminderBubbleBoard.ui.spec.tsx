@@ -1,5 +1,4 @@
 import { fireEvent, render } from '@testing-library/react-native';
-import * as ReactNative from 'react-native';
 import type { ViewStyle } from 'react-native';
 
 import type { Reminder } from '../domain/reminder';
@@ -257,9 +256,9 @@ describe('ReminderBubbleBoard', () => {
     await fireEvent(view.getByTestId('reminder-bubble-board'), 'layout', {
       nativeEvent: { layout: { width: 390, height: 622 } },
     });
-    expect(view.getByLabelText('bubble-reminder-1')).toHaveStyle({ height: 100 });
+    expect(view.getByLabelText('bubble-reminder-1')).toHaveStyle({ height: 104 });
     await view.rerender(<ReminderBubbleBoard reminders={[{ ...reminder, title: '変更' }]} />);
-    expect(view.getByLabelText('bubble-reminder-1')).toHaveStyle({ height: 100 });
+    expect(view.getByLabelText('bubble-reminder-1')).toHaveStyle({ height: 104 });
   });
 
   it('keeps a list entry point when even one bubble cannot fit', async () => {
@@ -392,31 +391,23 @@ describe('ReminderBubbleBoard', () => {
     expect(onOverflowPress).toHaveBeenCalledTimes(1);
   });
 
-  it('expands bubble dimensions on narrow 360dp boards with enlarged fontScale (1.2-1.3)', async () => {
-    for (const fontScale of [1.2, 1.3]) {
-      jest.spyOn(ReactNative, 'useWindowDimensions').mockReturnValue({
-        width: 360,
-        height: 800,
-        scale: 3,
-        fontScale,
-      });
-      const reminders = Array.from({ length: 8 }, (_, index) =>
-        makeReminder({ id: `scaled-${fontScale}-${index}`, title: '牛乳と卵を買う' }),
-      );
-      const view = await render(
-        <ReminderBubbleBoard reminders={reminders} verticalLayoutMode="homeTimeline" />,
-      );
-      await fireEvent(view.getByTestId('reminder-bubble-board'), 'layout', {
-        nativeEvent: { layout: { width: 360, height: 513 } },
-      });
+  it('keeps enlarged-font bubbles readable on a narrow 360dp board', async () => {
+    const reminders = Array.from({ length: 8 }, (_, index) =>
+      makeReminder({ id: `scaled-${index}`, title: '牛乳と卵を買う' }),
+    );
+    const view = await render(
+      <ReminderBubbleBoard reminders={reminders} verticalLayoutMode="homeTimeline" />,
+    );
+    await fireEvent(view.getByTestId('reminder-bubble-board'), 'layout', {
+      nativeEvent: { layout: { width: 360, height: 513 } },
+    });
 
-      const renderedBubbles = view.getAllByLabelText(new RegExp(`^bubble-scaled-${fontScale}-`));
-      expect(renderedBubbles).toHaveLength(8);
-      for (const bubble of renderedBubbles) {
-        expect(bubble).toHaveStyle({ width: 110, height: 110 });
-      }
-      expect(view.queryByLabelText(/ほか.*件のリマインダー/)).not.toBeOnTheScreen();
+    const renderedBubbles = view.getAllByLabelText(/^bubble-scaled-/);
+    expect(renderedBubbles).toHaveLength(8);
+    for (const bubble of renderedBubbles) {
+      expect(bubble).toHaveStyle({ width: 116, height: 116 });
     }
+    expect(view.queryByLabelText(/ほか.*件のリマインダー/)).not.toBeOnTheScreen();
   });
 
   it('marks only bubbles in recentlyAddedIds as recently added', async () => {

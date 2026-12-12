@@ -1,4 +1,4 @@
-export const MAX_BUBBLE_FONT_SCALE = 1.2;
+export const MAX_BUBBLE_FONT_SCALE = 1.3;
 export const COMPACT_BUBBLE_THRESHOLD = 7;
 
 export type ReminderBubbleDensity = 'spacious' | 'compact';
@@ -138,25 +138,25 @@ export function getReminderBubbleTypography(
   const isMediumTitle = titleVisualLength <= 12;
   const isCompact = density === 'compact';
   const titleLineCount = isShortTitle ? 1 : 2;
-  const titleFontSize = isShortTitle ? 20 : isMediumTitle ? 18 : 16;
+  const titleFontSize = isShortTitle ? 18 : isMediumTitle ? 16 : 13;
   const timeFontSize = 12;
   const baseBubblePadding = isCompact
-    ? clamp(Math.min(height, width) * 0.085, 8, 12)
-    : clamp(Math.min(height, width) * 0.1, 10, 14);
+    ? clamp(Math.min(height, width) * 0.08, 8, 10)
+    : clamp(Math.min(height, width) * 0.09, 9, 12);
 
   return {
     titleFontSize: Math.round(titleFontSize),
     titleLineCount,
-    titleLineHeight: titleFontSize + 6,
+    titleLineHeight: titleFontSize + 4,
     titleMinFontScale: 1,
     titleMaxFontSizeMultiplier: MAX_BUBBLE_FONT_SCALE,
     titleAdjustsFontSizeToFit: false,
     titleEllipsizeMode: 'tail',
-    timeFontSize,
+    timeFontSize: timeFontSize - 1,
     timeLineCount: 1,
     timeMaxFontSizeMultiplier: MAX_BUBBLE_FONT_SCALE,
     timeEllipsizeMode: 'tail',
-    timeMarginTop: isCompact ? 4 : 7,
+    timeMarginTop: isCompact ? 3 : 4,
     bubblePadding: Math.round(baseBubblePadding),
   };
 }

@@ -20,11 +20,16 @@ const listViewSource = readSource(import.meta.url, '../components/ReminderListVi
 test('reminder list summary keeps count inside narrow Android widths', () => {
   assertSourceIncludes(source, [
     /<View className="min-w-0 flex-1">/,
-    /<Text numberOfLines=\{1\} className="text-\[13px\] font-semibold text-app-ink-secondary">/,
-    /<Text[\s\S]*className="mt-\[4px\] text-\[22px\] font-bold leading-\[29px\] text-app-ink"[\s\S]*numberOfLines=\{2\}/,
+    /<Text\s+numberOfLines=\{1\}\s+className="text-\[12px\] font-medium leading-\[18px\] text-app-ink-secondary"\s*>/,
+    /<Text[\s\S]*className="mt-\[3px\] text-\[19px\] font-semibold leading-\[26px\] text-app-ink"[\s\S]*numberOfLines=\{2\}/,
     /<View className="min-h-\[42px\] min-w-\[58px\] max-w-\[34%\] shrink-0/,
     /<Text[\s\S]*numberOfLines=\{1\}[\s\S]*adjustsFontSizeToFit[\s\S]*minimumFontScale=\{0\.82\}[\s\S]*style=\{\[styles\.noFontPadding, styles\.tabularTime\]\}/,
     /noFontPadding: \{[\s\S]*includeFontPadding: false,/,
+  ]);
+  assertSourceIncludes(listViewSource, [
+    /text-\[14px\] font-semibold leading-\[20px\] text-app-ink/,
+    /mt-\[2px\] text-\[12px\] font-medium leading-\[17px\] text-app-ink-secondary/,
+    /fontSize: 13,[\s\S]*lineHeight: 19,[\s\S]*fontWeight: '600'/,
   ]);
 });
 

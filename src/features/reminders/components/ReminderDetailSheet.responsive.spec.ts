@@ -80,7 +80,7 @@ test('reminder detail sheet presents the editable target and hides an elapsed pr
       /styles\.targetTimeHint/,
       /targetScheduleCard: \{[\s\S]*minHeight: 180,/,
       /targetScheduleBackground: \{[\s\S]*minHeight: 180,/,
-      /targetScheduleTime: \{[\s\S]*fontSize: 38,[\s\S]*lineHeight: 44,/,
+      /targetScheduleTime: \{[\s\S]*fontSize: 30,[\s\S]*lineHeight: 36,/,
       /const shouldDisplayPreviousNotification = shouldShowPreviousNotification\([\s\S]*reminder\.previousNotifyAt,[\s\S]*\);/,
       /\{shouldDisplayPreviousNotification \? \(/,
       /styles\.scheduleDivider/,

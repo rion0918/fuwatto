@@ -313,7 +313,7 @@ export function ReminderListScreen() {
             color={palette.ink}
           />
         </Pressable>
-        <Text className="text-[18px] font-bold leading-[26px] text-app-ink">
+        <Text className="text-[16px] font-semibold leading-[23px] text-app-ink">
           {isSelectionMode ? `${selectedCount}件選択中` : isPastView ? '過ぎた予定' : 'すべての泡'}
         </Text>
         <View className="w-[48px]" />
@@ -324,11 +324,14 @@ export function ReminderListScreen() {
         style={styles.softShadow}
       >
         <View className="min-w-0 flex-1">
-          <Text numberOfLines={1} className="text-[13px] font-semibold text-app-ink-secondary">
+          <Text
+            numberOfLines={1}
+            className="text-[12px] font-medium leading-[18px] text-app-ink-secondary"
+          >
             {isPastView ? '時刻を過ぎた予定' : '表示中の泡'}
           </Text>
           <Text
-            className="mt-[4px] text-[22px] font-bold leading-[29px] text-app-ink"
+            className="mt-[3px] text-[19px] font-semibold leading-[26px] text-app-ink"
             numberOfLines={2}
           >
             {isPastView ? '残してある泡' : 'リマインドを一覧で見る'}

@@ -467,7 +467,7 @@ export const ReminderBubble = memo(function ReminderBubble({
             minimumFontScale={1}
             numberOfLines={typography.titleLineCount}
             onTextLayout={onTitleLayout}
-            textBreakStrategy="balanced"
+            textBreakStrategy={typography.titleFontSize <= 13 ? 'simple' : 'balanced'}
             style={[
               styles.title,
               {
@@ -482,9 +482,7 @@ export const ReminderBubble = memo(function ReminderBubble({
             adjustsFontSizeToFit={dateLabel.length >= 11}
             ellipsizeMode={typography.timeEllipsizeMode}
             lineBreakStrategyIOS="push-out"
-            maxFontSizeMultiplier={
-              dateLabel.length >= 11 ? 1.05 : typography.timeMaxFontSizeMultiplier
-            }
+            maxFontSizeMultiplier={typography.timeMaxFontSizeMultiplier}
             minimumFontScale={dateLabel.length >= 11 ? 0.82 : 1}
             numberOfLines={typography.timeLineCount}
             textBreakStrategy="balanced"
@@ -492,8 +490,8 @@ export const ReminderBubble = memo(function ReminderBubble({
               styles.time,
               {
                 color: color.accent,
-                fontSize: dateLabel.length >= 11 ? 10.5 : typography.timeFontSize,
-                lineHeight: (dateLabel.length >= 11 ? 10.5 : typography.timeFontSize) + 4,
+                fontSize: dateLabel.length >= 11 ? 10 : typography.timeFontSize,
+                lineHeight: (dateLabel.length >= 11 ? 10 : typography.timeFontSize) + 4,
                 marginTop: typography.timeMarginTop,
               },
             ]}
@@ -711,7 +709,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     color: palette.ink,
     textAlign: 'center',
-    fontWeight: '700',
+    fontWeight: '600',
     includeFontPadding: false,
   },
   time: {
@@ -719,7 +717,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     color: palette.ink,
     textAlign: 'center',
-    fontWeight: '700',
+    fontWeight: '500',
     fontVariant: ['tabular-nums'],
     includeFontPadding: false,
   },

@@ -51,7 +51,7 @@ export function TimeSelector({
       >
         <Text
           numberOfLines={1}
-          maxFontSizeMultiplier={1.2}
+          maxFontSizeMultiplier={1.3}
           style={[
             isCompact ? styles.labelCompact : styles.labelRegular,
             isDisabled
@@ -65,7 +65,7 @@ export function TimeSelector({
         </Text>
         <Text
           numberOfLines={1}
-          maxFontSizeMultiplier={1.2}
+          maxFontSizeMultiplier={1.3}
           style={[
             styles.timeText,
             styles.tabularTime,
@@ -103,7 +103,8 @@ export function TimeSelector({
             <Text
               adjustsFontSizeToFit
               numberOfLines={1}
-              className={`text-[13px] font-bold leading-[18px] ${
+              maxFontSizeMultiplier={1.3}
+              className={`text-[12px] font-semibold leading-[17px] ${
                 !isPresetTime ? 'text-app-white' : 'text-app-ink'
               }`}
               style={styles.tabularTime}
@@ -133,7 +134,8 @@ export function TimeSelector({
               color={!isPresetTime ? palette.white : palette.ink}
             />
             <Text
-              className={`text-[14px] font-bold leading-[20px] ${
+              maxFontSizeMultiplier={1.3}
+              className={`text-[13px] font-semibold leading-[18px] ${
                 !isPresetTime ? 'text-app-white' : 'text-app-ink'
               }`}
               style={styles.tabularTime}
@@ -176,19 +178,19 @@ const styles = StyleSheet.create({
     borderColor: palette.line,
   },
   labelCompact: {
-    fontSize: 13,
-    lineHeight: 17,
-    fontWeight: '700',
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '600',
   },
   labelRegular: {
-    fontSize: 14,
-    lineHeight: 19,
-    fontWeight: '700',
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
   },
   timeText: {
-    fontSize: 12,
-    lineHeight: 15,
-    fontWeight: '600',
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '500',
   },
   activeText: {
     color: palette.white,

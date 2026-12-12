@@ -96,6 +96,24 @@ test.each(['買い物', '来週までに健康診断の予約をする', 'iPhone
   },
 );
 
+test('long Japanese bubble titles use simple wrapping and keep the schedule readable', async () => {
+  const title = '水道メーター点検と書類の提出';
+  const view = await render(
+    <ReminderBubble
+      reminder={makeReminder(title)}
+      index={0}
+      size={148}
+      currentDate={new Date(2030, 4, 12, 10)}
+      onPress={jest.fn()}
+    />,
+  );
+
+  const bubbleTitle = view.getByText(title);
+  expect(bubbleTitle.props.textBreakStrategy).toBe('simple');
+  expect(bubbleTitle).toHaveStyle({ fontSize: 13, lineHeight: 17, fontWeight: '600' });
+  expect(view.getByText('今日 12:00')).toBeOnTheScreen();
+});
+
 test('bubble title and time cap font scaling and prevent time wrapping or clip truncation', async () => {
   const reminder = makeReminder('薬を飲む');
   const view = await render(
@@ -111,8 +129,11 @@ test('bubble title and time cap font scaling and prevent time wrapping or clip t
   const bubbleTitle = view.getByText('薬を飲む');
   const bubbleTime = view.getByText('今日 12:00');
 
-  expect(bubbleTitle.props.maxFontSizeMultiplier).toBe(1.2);
-  expect(bubbleTime.props.maxFontSizeMultiplier).toBe(1.2);
+  expect(bubbleTitle.props.textBreakStrategy).toBe('balanced');
+  expect(bubbleTitle.props.maxFontSizeMultiplier).toBe(1.3);
+  expect(bubbleTime.props.maxFontSizeMultiplier).toBe(1.3);
+  expect(bubbleTitle).toHaveStyle({ fontSize: 18, lineHeight: 22, fontWeight: '600' });
+  expect(bubbleTime).toHaveStyle({ fontSize: 11, lineHeight: 15, fontWeight: '500' });
   expect(bubbleTime.props.numberOfLines).toBe(1);
   expect(bubbleTime.props.ellipsizeMode).toBe('tail');
 });
@@ -135,18 +156,23 @@ test('compact density keeps font scale cap, minimum readable font size, and sing
   const bubbleTitle = view.getByText('牛乳と卵を買う');
   const bubbleTime = view.getByText('今日 12:00');
 
-  expect(bubbleTitle.props.maxFontSizeMultiplier).toBe(1.2);
+  expect(bubbleTitle.props.maxFontSizeMultiplier).toBe(1.3);
   expect(bubbleTitle.props.minimumFontScale).toBe(1);
   expect(bubbleTitle.props.adjustsFontSizeToFit).toBe(false);
   expect(bubbleTitle.props.numberOfLines).toBe(2);
   expect(bubbleTitle.props.ellipsizeMode).toBe('tail');
-  expect(bubbleTitle).toHaveStyle({ fontSize: 18, lineHeight: 24, includeFontPadding: false });
-  expect(bubbleTime.props.maxFontSizeMultiplier).toBe(1.2);
+  expect(bubbleTitle).toHaveStyle({
+    fontSize: 16,
+    lineHeight: 20,
+    fontWeight: '600',
+    includeFontPadding: false,
+  });
+  expect(bubbleTime.props.maxFontSizeMultiplier).toBe(1.3);
   expect(bubbleTime.props.numberOfLines).toBe(1);
   expect(bubbleTime.props.ellipsizeMode).toBe('tail');
   expect(bubbleTime).toHaveStyle({
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: 11,
+    fontWeight: '500',
     includeFontPadding: false,
   });
 });
@@ -178,7 +204,8 @@ test.each(['spacious', 'compact'] as const)(
     expect(bubbleTime.parent).toHaveStyle({ alignItems: 'center' });
     expect(bubbleTime).toHaveStyle({
       color: 'rgba(164, 45, 55, 0.92)',
-      marginTop: density === 'compact' ? 4 : 7,
+      marginTop: density === 'compact' ? 3 : 4,
+      fontWeight: '500',
     });
   },
 );
