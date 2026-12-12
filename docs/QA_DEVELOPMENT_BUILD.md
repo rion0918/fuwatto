@@ -773,7 +773,8 @@ iOSはWidgetKitのTimelineで予測可能な時刻の表示切り替えと、デ
 #### Widget選択画面
 
 - [ ] Development Build を再インストールし、ランチャーの Widget 選択画面を開く
-- [ ] 「ふわっと。」の選択候補に、標準サイズの予定1件・表示／取得件数・削除アイコン・右上の「＋」を含むラベンダーのプレビューが表示される
+- [ ] 「ふわっと。」の選択候補に、配置後の表示とは別の静的画像として、ラベンダーで予定2件の例を泡と細い縦軸で示し、個別カード・削除アイコン・件数表示なし、右下の小さな「＋」を置いたプレビューが表示される（予定数は画像のサンプルで、配置後の表示件数を示すものではない）
+- [ ] プレビュー画像の再生成には `src/widget/PopReminderWidgetPreview.stories.tsx` の `AndroidPickerPreview` を使う。Android の `AndroidWidget.createPreview` で本番 Widget を描画し、`cache/popreminderwidget_preview.png` に出力した PNG を選択用画像にコピーする
 - [ ] Android 12以降の対応ランチャーで初期サイズが4×3になり、横・縦にリサイズできる（セル数と実際のdp寸法の対応はランチャーによる）
 
 #### サイズと表示件数
