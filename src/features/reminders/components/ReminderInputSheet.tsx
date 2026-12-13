@@ -39,6 +39,7 @@ import { formatReminderInputDate } from '../utils/reminderDateFormat';
 import { getNextAvailableTimeForToday } from '../utils/reminderTimePresets';
 import { DateChips } from './DateChips';
 import { ReminderAllDaySlider } from './ReminderAllDaySlider';
+import { ReminderQuickAddButton } from './ReminderQuickAddButton';
 import { ReminderSaveFeedbackPill } from './ReminderSaveFeedbackPill';
 import {
   ImeSafeReminderTitleInput,
@@ -1222,13 +1223,15 @@ export function ReminderInputSheet({
               theme={theme}
               onChange={setAllDay}
             />
-            <PrimaryButton
+            <ReminderQuickAddButton
               label={isSaving ? '追加中' : '追加'}
               icon="cloud-outline"
               onPress={handleSave}
               disabled={
                 isSaving || voiceStatus !== 'idle' || (!allDay && !isTimeValid) || !isTargetFuture
               }
+              reduceMotion={reduceMotionEnabled}
+              theme={theme}
               style={styles.saveButton}
             />
           </View>
