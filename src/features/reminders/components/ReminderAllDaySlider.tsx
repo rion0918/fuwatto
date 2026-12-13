@@ -11,7 +11,7 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 
-import { palette } from '../../../constants/colors';
+import { appThemes, palette, type AppTheme } from '../../../constants/colors';
 
 type ReminderAllDaySliderProps = {
   allDay: boolean;
@@ -20,6 +20,7 @@ type ReminderAllDaySliderProps = {
   allDayNotifyTime: string;
   disabled: boolean;
   reduceMotion: boolean;
+  theme?: AppTheme;
   onChange: (allDay: boolean) => void;
 };
 
@@ -29,8 +30,15 @@ const EDGE_TOLERANCE = 4;
 const AUTO_COMPLETE_DISTANCE = 24;
 const TAP_MOVE_TOLERANCE = 8;
 const TAP_DURATION_LIMIT_MS = 250;
-const SNAP_SPRING = { damping: 26, stiffness: 300, mass: 0.7, overshootClamping: true };
-const SURFACE_SPRING = { damping: 22, stiffness: 400, mass: 0.5 };
+const SNAP_SPRING = { damping: 19, stiffness: 280, mass: 0.75, overshootClamping: false };
+const SURFACE_SPRING = { damping: 20, stiffness: 340, mass: 0.55 };
+
+function withAlpha(hexColor: string, alpha: number) {
+  const red = Number.parseInt(hexColor.slice(1, 3), 16);
+  const green = Number.parseInt(hexColor.slice(3, 5), 16);
+  const blue = Number.parseInt(hexColor.slice(5, 7), 16);
+  return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
+}
 
 export function ReminderAllDaySlider({
   allDay,
@@ -39,8 +47,10 @@ export function ReminderAllDaySlider({
   allDayNotifyTime,
   disabled,
   reduceMotion,
+  theme = 'lavender',
   onChange,
 }: ReminderAllDaySliderProps) {
+  const themeColors = appThemes[theme];
   const [trackWidth, setTrackWidth] = useState(0);
   const travel = Math.max(0, trackWidth - THUMB_SIZE - TRACK_INSET * 2);
   const position = useSharedValue(0);
@@ -146,10 +156,7 @@ export function ReminderAllDaySlider({
 
   const thumbStyle = useAnimatedStyle(() => ({ transform: [{ translateX: position.value }] }));
   const surfaceStyle = useAnimatedStyle(() => ({
-    transform: [{ scaleX: 1 + stretch.value * 0.04 }, { scaleY: 1 - stretch.value * 0.03 }],
-  }));
-  const fillStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: position.value - travel }],
+    transform: [{ scaleX: 1 + stretch.value * 0.055 }, { scaleY: 1 - stretch.value * 0.025 }],
   }));
   const previewStyle = useAnimatedStyle(() => ({
     // Clear the text before the thumb enters it; reveal the new preview at the end.
@@ -168,7 +175,14 @@ export function ReminderAllDaySlider({
         if (event.nativeEvent.actionName === 'activate') commit(!allDay);
       }}
       onAccessibilityTap={() => commit(!allDay)}
-      style={[styles.container, disabled ? styles.disabled : null]}
+      style={[
+        styles.container,
+        {
+          backgroundColor: withAlpha(themeColors.accentSoft, 0.28),
+          borderColor: withAlpha(themeColors.accent, 0.14),
+        },
+        disabled ? styles.disabled : null,
+      ]}
     >
       <GestureDetector gesture={gesture}>
         <View
@@ -176,12 +190,25 @@ export function ReminderAllDaySlider({
           onLayout={(event) => setTrackWidth(event.nativeEvent.layout.width)}
           style={styles.track}
         >
-          <Animated.View pointerEvents="none" style={[styles.fill, fillStyle]} />
-          <LinearGradient
-            pointerEvents="none"
-            colors={['rgba(255,255,255,0.64)', 'rgba(255,255,255,0)']}
-            style={styles.trackLight}
-          />
+          <View pointerEvents="none" testID="all-day-slider-rail" style={styles.rail}>
+            <View
+              testID="all-day-slider-rail-left"
+              style={[
+                styles.railSegment,
+                styles.railLeft,
+                allDay ? styles.railLeftAllDay : null,
+                { backgroundColor: withAlpha(themeColors.accent, 0.1) },
+              ]}
+            />
+            <View
+              testID="all-day-slider-rail-right"
+              style={[
+                styles.railSegment,
+                styles.railRight,
+                { backgroundColor: withAlpha(themeColors.accent, 0.1) },
+              ]}
+            />
+          </View>
           <Animated.View
             pointerEvents="none"
             style={[
@@ -190,10 +217,22 @@ export function ReminderAllDaySlider({
               previewStyle,
             ]}
           >
-            <Text numberOfLines={1} maxFontSizeMultiplier={1.3} style={styles.date}>
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.82}
+              maxFontSizeMultiplier={1.3}
+              style={styles.date}
+            >
               {dateLabel}
             </Text>
-            <Text numberOfLines={1} maxFontSizeMultiplier={1.3} style={styles.time}>
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.82}
+              maxFontSizeMultiplier={1.3}
+              style={styles.time}
+            >
               {allDay ? `終日 · ${allDayNotifyTime}にお知らせ` : time}
             </Text>
           </Animated.View>
@@ -206,27 +245,62 @@ export function ReminderAllDaySlider({
               testID="all-day-slider-surface"
               pointerEvents="none"
               accessible={false}
-              style={[styles.surface, surfaceStyle]}
+              style={[
+                styles.surface,
+                {
+                  borderColor: withAlpha(themeColors.accent, 0.32),
+                  shadowColor: themeColors.accent,
+                },
+                surfaceStyle,
+              ]}
             >
               <LinearGradient
                 colors={[
-                  'rgba(255,255,255,0.97)',
-                  'rgba(244,239,255,0.94)',
-                  'rgba(193,171,246,0.80)',
+                  'rgba(255,255,255,0.38)',
+                  withAlpha(themeColors.accentSoft, 0.18),
+                  withAlpha(themeColors.accent, 0.06),
                 ]}
                 locations={[0, 0.55, 1]}
                 start={{ x: 0.16, y: 0.08 }}
                 end={{ x: 0.86, y: 0.96 }}
                 style={styles.waterFill}
               />
-              <View style={styles.waterRim} />
+              <LinearGradient
+                pointerEvents="none"
+                colors={[withAlpha(themeColors.accent, 0), withAlpha(themeColors.accent, 0.14)]}
+                start={{ x: 0.5, y: 0 }}
+                end={{ x: 0.5, y: 1 }}
+                style={styles.waterGathering}
+              />
+              <View
+                style={[
+                  styles.waterRim,
+                  {
+                    borderColor: withAlpha(themeColors.accent, 0.2),
+                    borderBottomColor: withAlpha(themeColors.accent, 0.26),
+                    borderRightColor: withAlpha(themeColors.accent, 0.3),
+                  },
+                ]}
+              />
               <View style={styles.waterHighlight} />
-              <View style={styles.waterReflection} />
+              <View
+                style={[
+                  styles.waterReflection,
+                  { backgroundColor: withAlpha(themeColors.accent, 0.14) },
+                ]}
+              />
             </Animated.View>
-            <Text maxFontSizeMultiplier={1.3} style={styles.thumbLabel}>
+            <Text
+              testID="all-day-slider-thumb-label"
+              maxFontSizeMultiplier={1.3}
+              style={[styles.thumbLabel, { color: themeColors.accent }]}
+            >
               {allDay ? '時刻' : '終日'}
             </Text>
-            <Text maxFontSizeMultiplier={1.3} style={styles.thumbArrow}>
+            <Text
+              maxFontSizeMultiplier={1.3}
+              style={[styles.thumbArrow, { color: themeColors.accent }]}
+            >
               {allDay ? '←' : '→'}
             </Text>
           </Animated.View>
@@ -269,26 +343,24 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   track: { minHeight: THUMB_SIZE + TRACK_INSET * 2, overflow: 'hidden', justifyContent: 'center' },
-  trackLight: {
+  rail: {
     position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 16,
-    borderTopLeftRadius: 999,
-    borderTopRightRadius: 999,
+    top: 24,
+    left: TRACK_INSET,
+    right: TRACK_INSET,
+    height: 4,
   },
-  fill: {
+  railSegment: {
     position: 'absolute',
     top: 0,
-    bottom: 0,
-    left: 0,
-    right: 0,
+    width: '26%',
+    height: 4,
     borderRadius: 999,
-    backgroundColor: 'rgba(216,204,255,0.48)',
   },
+  railLeft: { left: 0 },
+  railLeftAllDay: { width: '5%' },
+  railRight: { right: 0 },
   thumbLabel: {
-    color: palette.lavenderDeep,
     fontSize: 11,
     lineHeight: 13,
     fontWeight: '600',
@@ -297,7 +369,6 @@ const styles = StyleSheet.create({
   },
   thumbArrow: {
     marginTop: 1,
-    color: palette.lavenderDeep,
     fontSize: 12,
     lineHeight: 13,
     fontWeight: '600',
@@ -316,23 +387,32 @@ const styles = StyleSheet.create({
   surface: {
     ...StyleSheet.absoluteFillObject,
     borderRadius: THUMB_SIZE / 2,
-    backgroundColor: 'rgba(255,255,255,0.72)',
+    backgroundColor: 'rgba(255,255,255,0.14)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.94)',
+    borderColor: 'rgba(255,255,255,0.82)',
     shadowColor: palette.lavenderDeep,
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.16,
-    shadowRadius: 2,
+    shadowOpacity: 0.22,
+    shadowRadius: 4,
+    elevation: 2,
   },
   waterFill: { ...StyleSheet.absoluteFillObject, borderRadius: THUMB_SIZE / 2 },
+  waterGathering: {
+    position: 'absolute',
+    left: 5,
+    right: 5,
+    bottom: 2,
+    height: 14,
+    borderRadius: 10,
+  },
   waterRim: {
     ...StyleSheet.absoluteFillObject,
     margin: 1,
     borderRadius: THUMB_SIZE / 2,
     borderWidth: 1,
-    borderColor: 'rgba(121,87,213,0.18)',
-    borderTopColor: 'rgba(255,255,255,0.8)',
-    borderLeftColor: 'rgba(255,255,255,0.6)',
+    borderColor: 'rgba(255,255,255,0.46)',
+    borderTopColor: 'rgba(255,255,255,0.92)',
+    borderLeftColor: 'rgba(255,255,255,0.74)',
   },
   waterHighlight: {
     position: 'absolute',
@@ -351,7 +431,7 @@ const styles = StyleSheet.create({
     width: 20,
     height: 3,
     borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.64)',
+    backgroundColor: 'rgba(255,255,255,0.72)',
     transform: [{ rotate: '-18deg' }],
   },
 });

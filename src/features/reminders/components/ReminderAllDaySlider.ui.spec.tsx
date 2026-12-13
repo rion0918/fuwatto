@@ -263,6 +263,56 @@ test('only a short thumb tap toggles; a date tap and long press do not', async (
   expect(Haptics.impactAsync).toHaveBeenCalledWith(Haptics.ImpactFeedbackStyle.Medium);
 });
 
+test.each([
+  {
+    theme: 'sky' as const,
+    accent: '#B45309',
+    rail: 'rgba(180, 83, 9, 0.1)',
+    edge: 'rgba(180, 83, 9, 0.32)',
+  },
+  {
+    theme: 'lavender' as const,
+    accent: '#6750D8',
+    rail: 'rgba(103, 80, 216, 0.1)',
+    edge: 'rgba(103, 80, 216, 0.32)',
+  },
+  {
+    theme: 'mint' as const,
+    accent: '#0F766E',
+    rail: 'rgba(15, 118, 110, 0.1)',
+    edge: 'rgba(15, 118, 110, 0.32)',
+  },
+])('tints the fine rail and bubble edge for $theme', async ({ theme, accent, rail, edge }) => {
+  const view = await render(<ReminderAllDaySlider {...props} theme={theme} />);
+  await measure(view);
+
+  expect(view.getByTestId('all-day-slider-rail-left')).toHaveStyle({
+    backgroundColor: rail,
+    width: '26%',
+  });
+  expect(view.getByTestId('all-day-slider-rail-right')).toHaveStyle({
+    backgroundColor: rail,
+    width: '26%',
+  });
+  expect(view.getByTestId('all-day-slider-surface')).toHaveStyle({
+    borderColor: edge,
+  });
+  expect(view.getByTestId('all-day-slider-thumb-label')).toHaveStyle({ color: accent });
+
+  await view.rerender(<ReminderAllDaySlider {...props} allDay theme={theme} />);
+  expect(view.getByTestId('all-day-slider-rail-left')).toHaveStyle({ width: '5%' });
+  expect(view.getByTestId('all-day-slider-rail-right')).toHaveStyle({ width: '26%' });
+});
+
+test('lets the date and notification summary shrink before truncating at narrow widths', async () => {
+  const view = await render(<ReminderAllDaySlider {...props} allDay />);
+
+  expect(view.getByText(props.dateLabel)).toHaveProp('adjustsFontSizeToFit', true);
+  expect(view.getByText(props.dateLabel)).toHaveProp('minimumFontScale', 0.82);
+  expect(view.getByText('終日 · 09:00にお知らせ')).toHaveProp('adjustsFontSizeToFit', true);
+  expect(view.getByText('終日 · 09:00にお知らせ')).toHaveProp('minimumFontScale', 0.82);
+});
+
 test('accessible activation toggles the switch, but disabled controls cannot change it', async () => {
   const view = await render(<ReminderAllDaySlider {...props} />);
   expect(view.getByRole('switch')).not.toBeChecked();
@@ -377,7 +427,7 @@ test('only the water surface stretches during a drag and settles after cancellat
     // Refresh animated styles: this mock does not run UI-thread subscriptions.
     await view.rerender(<ReminderAllDaySlider {...props} />);
     expect(view.getByTestId('all-day-slider-surface')).toHaveStyle({
-      transform: [{ scaleX: 1.04 }, { scaleY: 0.97 }],
+      transform: [{ scaleX: 1.055 }, { scaleY: 0.975 }],
     });
     expect(within(view.getByTestId('all-day-slider-surface')).queryByText('終日')).toBeNull();
     expect(view.getByTestId('all-day-slider-thumb')).toHaveStyle({
@@ -405,7 +455,7 @@ test.each([{ disabled: true }, { allDay: true }, { reduceMotion: true }])(
     await fireEvent(view.getByTestId('slider-gesture'), 'update', { translationX: 8 });
     await view.rerender(<ReminderAllDaySlider {...props} />);
     expect(view.getByTestId('all-day-slider-surface')).toHaveStyle({
-      transform: [{ scaleX: 1.04 }, { scaleY: 0.97 }],
+      transform: [{ scaleX: 1.055 }, { scaleY: 0.975 }],
     });
     await view.rerender(<ReminderAllDaySlider {...props} {...changedProps} />);
     await view.rerender(<ReminderAllDaySlider {...props} {...changedProps} />);

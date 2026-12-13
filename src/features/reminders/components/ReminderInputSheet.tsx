@@ -28,7 +28,7 @@ import { PrimaryButton } from '../../../shared/components/PrimaryButton';
 import { TimePickerModal } from '../../../shared/components/TimePickerModal';
 import { TimeSelector } from '../../../shared/components/TimeSelector';
 import { DEFAULT_TIME_PRESETS, type TimePreset } from '../../../shared/utils/timePresets';
-import { palette } from '../../../constants/colors';
+import { palette, type AppTheme } from '../../../constants/colors';
 import {
   selectIsTimeValid,
   selectFormattedTime,
@@ -61,6 +61,7 @@ export type ReminderInputSheetProps = {
   allDayNotifyTime?: string;
   presets?: TimePreset[];
   isSaving?: boolean;
+  theme?: AppTheme;
   onSave?: (
     title: string,
     targetDate?: string,
@@ -121,6 +122,7 @@ export function ReminderInputSheet({
   allDayNotifyTime = '09:00',
   presets = DEFAULT_TIME_PRESETS,
   isSaving = false,
+  theme = 'lavender',
   onSave,
 }: ReminderInputSheetProps) {
   const voiceInput = useAppServices().voiceInput;
@@ -1217,6 +1219,7 @@ export function ReminderInputSheet({
               allDayNotifyTime={allDayNotifyTime}
               disabled={isSaving || voiceStatus !== 'idle'}
               reduceMotion={reduceMotionEnabled}
+              theme={theme}
               onChange={setAllDay}
             />
             <PrimaryButton

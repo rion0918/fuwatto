@@ -1372,6 +1372,7 @@ export function HomeScreen() {
         defaultDateOffset={getQuickAddDefaultDateOffset()}
         allDayNotifyTime={settings?.allDayNotifyTime}
         presets={quickAddPresets}
+        theme={settings?.theme ?? 'lavender'}
         isSaving={isSaving}
         onSave={handleSave}
       />
@@ -1381,6 +1382,7 @@ export function HomeScreen() {
         previousNotifyTime={settings?.previousNotifyTime}
         allDayNotifyTime={settings?.allDayNotifyTime}
         timePresets={quickAddPresets}
+        theme={settings?.theme ?? 'lavender'}
         onClose={handleCloseReminderDetail}
         onDelete={handleDeleteReminder}
         onUpdateTitle={handleUpdateReminderTitle}

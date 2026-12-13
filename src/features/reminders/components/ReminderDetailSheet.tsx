@@ -13,7 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { BottomSheetBackdrop, BottomSheetModal, BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { palette } from '../../../constants/colors';
+import { palette, type AppTheme } from '../../../constants/colors';
 import type { TimePreset } from '../../../shared/utils/timePresets';
 import type {
   UpdateReminderScheduleInput,
@@ -41,6 +41,7 @@ type ReminderDetailSheetProps = {
   previousNotifyTime?: string;
   allDayNotifyTime?: string;
   timePresets?: TimePreset[];
+  theme?: AppTheme;
   onClose: (closedReminderId: string | null) => void;
   onDelete: (reminder: Reminder) => Promise<void>;
   onUpdateTitle: (reminder: Reminder, title: string) => Promise<Reminder>;
@@ -179,6 +180,7 @@ export function ReminderDetailSheet({
   previousNotifyTime,
   allDayNotifyTime = '09:00',
   timePresets,
+  theme = 'lavender',
   onClose,
   onDelete,
   onUpdateTitle,
@@ -719,6 +721,7 @@ export function ReminderDetailSheet({
           previousNotifyTime={previousNotifyTime}
           allDayNotifyTime={allDayNotifyTime}
           timePresets={timePresets}
+          theme={theme}
           isSaving={isScheduleSaving}
           saveError={scheduleEditorError}
           isOpeningProPaywall={isOpeningProPaywall}
