@@ -181,9 +181,8 @@ test.each([false, true])(
     await fireEvent(view.getByTestId('slider-gesture'), 'finalize');
     expect(props.onChange).toHaveBeenCalledTimes(1);
     expect(props.onChange).toHaveBeenCalledWith(!allDay);
-    await waitFor(() => expect(Haptics.impactAsync).toHaveBeenCalledTimes(2));
-    expect(Haptics.impactAsync).toHaveBeenNthCalledWith(1, Haptics.ImpactFeedbackStyle.Light);
-    expect(Haptics.impactAsync).toHaveBeenNthCalledWith(2, Haptics.ImpactFeedbackStyle.Medium);
+    await waitFor(() => expect(Haptics.impactAsync).toHaveBeenCalledTimes(1));
+    expect(Haptics.impactAsync).toHaveBeenCalledWith(Haptics.ImpactFeedbackStyle.Medium);
   },
 );
 
@@ -200,16 +199,18 @@ test('auto-completes after 24pt in the switch direction, once per drag, and supp
   await fireEvent(view.getByTestId('slider-gesture'), 'update', { translationX: 24 });
   expect(props.onChange).toHaveBeenCalledWith(true);
   expect(withSpring).toHaveBeenCalledWith(188, expect.any(Object));
-  await waitFor(() => expect(Haptics.impactAsync).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(Haptics.impactAsync).toHaveBeenCalledTimes(1));
+  expect(Haptics.impactAsync).toHaveBeenNthCalledWith(1, Haptics.ImpactFeedbackStyle.Medium);
   await view.rerender(<ReminderAllDaySlider {...props} allDay />);
   await fireEvent(view.getByTestId('slider-gesture'), 'update', { translationX: 0 });
   await fireEvent(view.getByTestId('slider-gesture'), 'finalize');
   expect(props.onChange).toHaveBeenCalledTimes(1);
-  expect(Haptics.impactAsync).toHaveBeenCalledTimes(2);
+  expect(Haptics.impactAsync).toHaveBeenCalledTimes(1);
   await fireEvent(view.getByTestId('slider-gesture'), 'start');
   await fireEvent(view.getByTestId('slider-gesture'), 'update', { translationX: -24 });
   expect(props.onChange).toHaveBeenLastCalledWith(false);
-  await waitFor(() => expect(Haptics.impactAsync).toHaveBeenCalledTimes(4));
+  await waitFor(() => expect(Haptics.impactAsync).toHaveBeenCalledTimes(2));
+  expect(Haptics.impactAsync).toHaveBeenNthCalledWith(2, Haptics.ImpactFeedbackStyle.Medium);
 });
 
 test('an incomplete or cancelled drag returns to its starting state without haptics', async () => {
@@ -258,9 +259,8 @@ test('only a short thumb tap toggles; a date tap and long press do not', async (
   await fireEvent(gesture, 'end', { x: 23, y: 26 });
   expect(props.onChange).toHaveBeenCalledTimes(1);
   expect(props.onChange).toHaveBeenCalledWith(true);
-  await waitFor(() => expect(Haptics.impactAsync).toHaveBeenCalledTimes(2));
-  expect(Haptics.impactAsync).toHaveBeenNthCalledWith(1, Haptics.ImpactFeedbackStyle.Light);
-  expect(Haptics.impactAsync).toHaveBeenNthCalledWith(2, Haptics.ImpactFeedbackStyle.Medium);
+  await waitFor(() => expect(Haptics.impactAsync).toHaveBeenCalledTimes(1));
+  expect(Haptics.impactAsync).toHaveBeenCalledWith(Haptics.ImpactFeedbackStyle.Medium);
 });
 
 test('accessible activation toggles the switch, but disabled controls cannot change it', async () => {
@@ -269,12 +269,17 @@ test('accessible activation toggles the switch, but disabled controls cannot cha
   await fireEvent(view.getByRole('switch'), 'accessibilityAction', {
     nativeEvent: { actionName: 'activate' },
   });
+  await fireEvent(view.getByRole('switch'), 'accessibilityTap');
   expect(props.onChange).toHaveBeenCalledWith(true);
+  expect(props.onChange).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(Haptics.impactAsync).toHaveBeenCalledTimes(1));
+  expect(Haptics.impactAsync).toHaveBeenCalledWith(Haptics.ImpactFeedbackStyle.Medium);
   await view.rerender(<ReminderAllDaySlider {...props} allDay disabled />);
   expect(view.getByRole('switch')).toBeChecked();
   expect(view.getByRole('switch')).toBeDisabled();
   await fireEvent(view.getByRole('switch'), 'accessibilityTap');
   expect(props.onChange).toHaveBeenCalledTimes(1);
+  expect(Haptics.impactAsync).toHaveBeenCalledTimes(1);
 });
 
 test('external state changes synchronize without haptics and reduced motion skips springs', async () => {
@@ -294,6 +299,8 @@ test('haptic failure does not prevent the change', async () => {
   const view = await render(<ReminderAllDaySlider {...props} />);
   await fireEvent(view.getByRole('switch'), 'accessibilityTap');
   expect(props.onChange).toHaveBeenCalledWith(true);
+  expect(Haptics.impactAsync).toHaveBeenCalledTimes(1);
+  expect(Haptics.impactAsync).toHaveBeenCalledWith(Haptics.ImpactFeedbackStyle.Medium);
 });
 
 test('quick add replaces the old switch row and hides/restores time choices without changing the time', async () => {
@@ -320,11 +327,13 @@ test('quick add keeps the active slider mounted when the time row disappears', a
   await fireEvent(view.getByTestId('slider-gesture'), 'update', { translationX: 0 });
   await fireEvent(view.getByTestId('slider-gesture'), 'finalize');
   expect(view.getByRole('switch')).toBeChecked();
-  await waitFor(() => expect(Haptics.impactAsync).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(Haptics.impactAsync).toHaveBeenCalledTimes(1));
+  expect(Haptics.impactAsync).toHaveBeenNthCalledWith(1, Haptics.ImpactFeedbackStyle.Medium);
   await fireEvent(view.getByTestId('slider-gesture'), 'start');
   await fireEvent(view.getByTestId('slider-gesture'), 'update', { translationX: -24 });
   expect(view.getByText('朝')).toBeOnTheScreen();
-  await waitFor(() => expect(Haptics.impactAsync).toHaveBeenCalledTimes(4));
+  await waitFor(() => expect(Haptics.impactAsync).toHaveBeenCalledTimes(2));
+  expect(Haptics.impactAsync).toHaveBeenNthCalledWith(2, Haptics.ImpactFeedbackStyle.Medium);
 });
 
 test('disabling the slider during a drag cancels the pending change', async () => {

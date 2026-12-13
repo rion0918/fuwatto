@@ -60,14 +60,7 @@ export function ReminderAllDaySlider({
     // Guard duplicate accessibility events before the controlled value renders.
     current.allDay = nextAllDay;
     current.onChange(nextAllDay);
-    void (async () => {
-      try {
-        await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-        await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-      } catch {
-        // Haptics are best-effort; the schedule change is already committed.
-      }
-    })();
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
   }, []);
 
   useEffect(() => {
