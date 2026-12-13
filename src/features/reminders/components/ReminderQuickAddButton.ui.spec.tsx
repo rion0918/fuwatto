@@ -1,4 +1,5 @@
 import { fireEvent, render } from '@testing-library/react-native';
+import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 
 import { ReminderQuickAddButton } from './ReminderQuickAddButton';
 
@@ -60,6 +61,17 @@ it('uses the selected theme as a glass tint and springs back after release', asy
   });
   await fireEvent.press(button);
   expect(onPress).toHaveBeenCalledTimes(1);
+});
+
+it('avoids a rectangular backdrop from elevating the translucent Android surface', async () => {
+  const view = await render(
+    <ReminderQuickAddButton label="追加" theme="lavender" onPress={jest.fn()} />,
+  );
+  const surfaceStyle = StyleSheet.flatten(
+    view.getByTestId('quick-add-glass-button-surface').props.style as StyleProp<ViewStyle>,
+  );
+
+  expect(surfaceStyle?.elevation).toBeUndefined();
 });
 
 it('skips springs for reduced motion and blocks disabled presses', async () => {
