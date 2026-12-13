@@ -26,6 +26,9 @@ type ReminderAllDaySliderProps = {
 const THUMB_SIZE = 44;
 const TRACK_INSET = 4;
 const EDGE_TOLERANCE = 4;
+const AUTO_COMPLETE_DISTANCE = 24;
+const TAP_MOVE_TOLERANCE = 8;
+const TAP_DURATION_LIMIT_MS = 250;
 const SNAP_SPRING = { damping: 26, stiffness: 300, mass: 0.7, overshootClamping: true };
 const SURFACE_SPRING = { damping: 22, stiffness: 400, mass: 0.5 };
 
@@ -43,6 +46,7 @@ export function ReminderAllDaySlider({
   const position = useSharedValue(0);
   const stretch = useSharedValue(0);
   const dragOrigin = useSharedValue(0);
+  const tapStartedOnThumb = useSharedValue(false);
   const dragging = useSharedValue(false);
   const committed = useSharedValue(false);
   const currentAllDay = useSharedValue(allDay);
@@ -56,7 +60,14 @@ export function ReminderAllDaySlider({
     // Guard duplicate accessibility events before the controlled value renders.
     current.allDay = nextAllDay;
     current.onChange(nextAllDay);
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    void (async () => {
+      try {
+        await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      } catch {
+        // Haptics are best-effort; the schedule change is already committed.
+      }
+    })();
   }, []);
 
   useEffect(() => {
@@ -95,10 +106,10 @@ export function ReminderAllDaySlider({
       if (disabled || !dragging.value || committed.value) return;
       const nextPosition = Math.max(0, Math.min(travel, dragOrigin.value + event.translationX));
       position.value = nextPosition;
-      const reachedEnd = originAllDay.value
-        ? nextPosition <= EDGE_TOLERANCE
-        : nextPosition >= travel - EDGE_TOLERANCE;
-      if (!reachedEnd) return;
+      const reachedThreshold = originAllDay.value
+        ? event.translationX <= -AUTO_COMPLETE_DISTANCE
+        : event.translationX >= AUTO_COMPLETE_DISTANCE;
+      if (!reachedThreshold) return;
 
       committed.value = true;
       currentAllDay.value = !originAllDay.value;
@@ -116,6 +127,29 @@ export function ReminderAllDaySlider({
       const target = currentAllDay.value ? travel : 0;
       position.value = reduceMotion ? target : withSpring(target, SNAP_SPRING);
     });
+
+  const tap = Gesture.Tap()
+    .enabled(!disabled && travel > EDGE_TOLERANCE)
+    .maxDuration(TAP_DURATION_LIMIT_MS)
+    .maxDistance(TAP_MOVE_TOLERANCE)
+    .onBegin((event) => {
+      tapStartedOnThumb.value =
+        event.x >= TRACK_INSET + position.value &&
+        event.x <= TRACK_INSET + position.value + THUMB_SIZE &&
+        event.y >= TRACK_INSET &&
+        event.y <= TRACK_INSET + THUMB_SIZE;
+      committed.value = false;
+    })
+    .onEnd((_event, success) => {
+      if (!success || !tapStartedOnThumb.value || disabled) return;
+      committed.value = true;
+      currentAllDay.value = !currentAllDay.value;
+      const target = currentAllDay.value ? travel : 0;
+      position.value = reduceMotion ? target : withSpring(target, SNAP_SPRING);
+      runOnJS(commit)(currentAllDay.value);
+    });
+
+  const gesture = Gesture.Simultaneous(pan, tap);
 
   const thumbStyle = useAnimatedStyle(() => ({ transform: [{ translateX: position.value }] }));
   const surfaceStyle = useAnimatedStyle(() => ({
@@ -143,7 +177,7 @@ export function ReminderAllDaySlider({
       onAccessibilityTap={() => commit(!allDay)}
       style={[styles.container, disabled ? styles.disabled : null]}
     >
-      <GestureDetector gesture={pan}>
+      <GestureDetector gesture={gesture}>
         <View
           testID="all-day-slider-track"
           onLayout={(event) => setTrackWidth(event.nativeEvent.layout.width)}
