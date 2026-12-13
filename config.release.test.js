@@ -40,10 +40,10 @@ test('app config keeps store version strings synchronized and release numbers co
     appConfig.expo.description,
     '忘れる前に、数秒だけ。ふわっと残せるシンプルなリマインダーアプリです。',
   );
-  assert.equal(appConfig.expo.version, '1.3.0');
-  assert.equal(packageConfig.version, '1.3.0');
-  assert.match(androidBuildGradle, /\bversionName "1\.3\.0"/);
-  assert.match(iosInfoPlist, /<key>CFBundleShortVersionString<\/key>\s*<string>1\.3\.0<\/string>/);
+  assert.equal(appConfig.expo.version, '1.3.1');
+  assert.equal(packageConfig.version, '1.3.1');
+  assert.match(androidBuildGradle, /\bversionName "1\.3\.1"/);
+  assert.match(iosInfoPlist, /<key>CFBundleShortVersionString<\/key>\s*<string>1\.3\.1<\/string>/);
   assert.equal(appConfig.expo.android.versionCode, 18);
   assert.match(androidBuildGradle, /\bversionCode 18\b/);
   assert.equal(appConfig.expo.ios.buildNumber, '1');
