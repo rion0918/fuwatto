@@ -38,23 +38,30 @@ jest.mock('react-native-reanimated', () => {
 jest.mock('react-native-gesture-handler', () => {
   const React = jest.requireActual<typeof import('react')>('react');
   const { View } = jest.requireActual<typeof import('react-native')>('react-native');
+  const createGesture = () => {
+    const gesture: Record<string, unknown> = {};
+    for (const name of [
+      'enabled',
+      'minDistance',
+      'activeOffsetX',
+      'failOffsetY',
+      'maxDuration',
+      'maxDistance',
+      'onBegin',
+      'onStart',
+      'onUpdate',
+      'onEnd',
+      'onFinalize',
+    ]) {
+      gesture[name] = () => gesture;
+    }
+    return gesture;
+  };
   return {
     Gesture: {
-      Pan: () => {
-        const gesture: Record<string, unknown> = {};
-        for (const name of [
-          'enabled',
-          'minDistance',
-          'activeOffsetX',
-          'failOffsetY',
-          'onStart',
-          'onUpdate',
-          'onFinalize',
-        ]) {
-          gesture[name] = () => gesture;
-        }
-        return gesture;
-      },
+      Pan: createGesture,
+      Tap: createGesture,
+      Simultaneous: () => ({}),
     },
     GestureDetector: ({ children }: { children: React.ReactNode }) =>
       React.createElement(View, null, children),
@@ -498,6 +505,26 @@ describe('ReminderInputSheet save success feedback', () => {
     useReminderUiStore.getState().closeQuickAdd();
     jest.useRealTimers();
     jest.restoreAllMocks();
+  });
+
+  it('accepts only one quick add save while the first request is pending', async () => {
+    let finishSave: () => void = () => {};
+    const onSave = jest.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finishSave = resolve;
+        }),
+    );
+    useReminderUiStore.getState().openQuickAdd('18:00');
+    const view = await render(<ReminderInputSheet defaultTargetTime="18:00" onSave={onSave} />);
+    await fireEvent.changeText(view.getByPlaceholderText('例: 牛乳を買う'), '牛乳を買う');
+    const button = view.getByRole('button', { name: '追加' });
+
+    await fireEvent.press(button);
+    await fireEvent.press(button);
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    await act(async () => finishSave());
   });
 
   it('plays one light success haptic and shows a brief non-interactive accessible pill while keeping continuous quick add open', async () => {

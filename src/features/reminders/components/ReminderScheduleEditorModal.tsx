@@ -8,7 +8,7 @@ import { useReducedMotion } from 'react-native-reanimated';
 import { GestureHandlerRootView, ScrollView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { palette } from '../../../constants/colors';
+import { palette, type AppTheme } from '../../../constants/colors';
 import { DEFAULT_TIME_PRESETS, type TimePreset } from '../../../shared/utils/timePresets';
 import type { Reminder } from '../domain/reminder';
 import {
@@ -32,6 +32,7 @@ type ReminderScheduleEditorModalProps = {
   previousNotifyTime?: string;
   allDayNotifyTime?: string;
   timePresets?: TimePreset[];
+  theme?: AppTheme;
   isSaving: boolean;
   saveError?: ReminderScheduleSaveError | null;
   isOpeningProPaywall?: boolean;
@@ -55,6 +56,7 @@ export function ReminderScheduleEditorModal({
   previousNotifyTime,
   allDayNotifyTime = '09:00',
   timePresets = DEFAULT_TIME_PRESETS,
+  theme = 'lavender',
   isSaving,
   saveError = null,
   isOpeningProPaywall = false,
@@ -321,6 +323,7 @@ export function ReminderScheduleEditorModal({
                       allDayNotifyTime={allDayNotifyTime}
                       disabled={isBusy}
                       reduceMotion={Boolean(reduceMotion)}
+                      theme={theme}
                       onChange={handleAllDayChange}
                     />
                   </View>

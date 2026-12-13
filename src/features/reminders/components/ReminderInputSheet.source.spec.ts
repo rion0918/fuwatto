@@ -326,7 +326,7 @@ test('quick add sheet keeps compact dynamic sizing while bounding the resized sa
       /18 \+ safeAreaInsets\.bottom/,
       /maxDynamicContentSize=\{quickAddMaxDynamicContentSize\}/,
       /bottomInset=\{safeAreaInsets\.bottom\}/,
-      /<BottomSheetScrollView[\s\S]*<ReminderAllDaySlider[\s\S]*<PrimaryButton[\s\S]*<\/BottomSheetScrollView>/,
+      /<BottomSheetScrollView[\s\S]*<ReminderAllDaySlider[\s\S]*<ReminderQuickAddButton[\s\S]*<\/BottomSheetScrollView>/,
       /paddingBottom: quickAddContentBottomPadding/,
       /keyboardShouldPersistTaps="handled"/,
     ],

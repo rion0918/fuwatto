@@ -385,6 +385,7 @@ export function ReminderListScreen() {
 
       <ReminderDetailSheet
         reminder={selectedReminder}
+        theme={settings?.theme ?? 'lavender'}
         previousNotifyTime={settings?.previousNotifyTime}
         allDayNotifyTime={settings?.allDayNotifyTime}
         timePresets={timePresets}

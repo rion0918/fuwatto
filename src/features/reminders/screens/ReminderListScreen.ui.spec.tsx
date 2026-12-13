@@ -3,6 +3,7 @@ import { BackHandler, Platform } from 'react-native';
 
 import type { Reminder } from '../domain/reminder';
 import type { AppSettings } from '../../settings/domain/appSettings';
+import type { AppTheme } from '../../../constants/colors';
 
 const mockRouter = {
   push: jest.fn(),
@@ -15,6 +16,7 @@ let mockBackListeners = new Set<() => boolean | null | undefined>();
 let mockReminders: Reminder[] = [];
 let mockIsDeletingReminders = false;
 let mockOpenedDetailReminderId: string | null = null;
+let mockOpenedDetailTheme: AppTheme | undefined;
 const mockRefreshReminders = jest.fn(async () => ({ data: mockReminders, error: null }));
 const mockRefreshSettings = jest.fn(async () => ({ data: mockSettings }));
 
@@ -94,10 +96,11 @@ jest.mock('../../../shared/components/AppScreen', () => {
 });
 
 jest.mock('../components/ReminderDetailSheet', () => ({
-  ReminderDetailSheet: ({ reminder }: { reminder: Reminder | null }) => {
+  ReminderDetailSheet: ({ reminder, theme }: { reminder: Reminder | null; theme?: AppTheme }) => {
     const React = jest.requireActual<typeof import('react')>('react');
     const { Text } = jest.requireActual<typeof import('react-native')>('react-native');
     mockOpenedDetailReminderId = reminder?.id ?? null;
+    mockOpenedDetailTheme = theme;
     return reminder ? React.createElement(Text, { testID: 'detail-open' }, reminder.id) : null;
   },
 }));
@@ -148,6 +151,8 @@ describe('ReminderListScreen', () => {
     mockReminders = [upcomingReminder, expiredReminder];
     mockIsDeletingReminders = false;
     mockOpenedDetailReminderId = null;
+    mockOpenedDetailTheme = undefined;
+    mockSettings.theme = 'lavender';
 
     Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
     jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, listener) => {
@@ -191,6 +196,15 @@ describe('ReminderListScreen', () => {
     });
 
     expect(handledAfterClose).toBe(false);
+  });
+
+  it('passes the selected theme to reminder details opened from the list', async () => {
+    mockSettings.theme = 'mint';
+    const view = await render(<ReminderListScreen />);
+
+    await fireEvent.press(view.getByLabelText('牛乳を買うの詳細を開く'));
+
+    expect(mockOpenedDetailTheme).toBe('mint');
   });
 
   it('exits selection mode on Android back unless bulk deletion is in progress', async () => {
