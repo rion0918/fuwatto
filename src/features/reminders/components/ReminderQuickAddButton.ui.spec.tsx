@@ -74,6 +74,35 @@ it('avoids a rectangular backdrop from elevating the translucent Android surface
   expect(surfaceStyle?.elevation).toBeUndefined();
 });
 
+it('keeps enabled press feedback immediate and tappable with reduced motion', async () => {
+  const onPress = jest.fn();
+  const props = {
+    label: '追加',
+    theme: 'sky' as const,
+    disabled: false,
+    reduceMotion: true,
+    onPress,
+  };
+  const view = await render(<ReminderQuickAddButton {...props} />);
+  const button = view.getByRole('button', { name: '追加' });
+  const surface = view.getByTestId('quick-add-glass-button-surface');
+
+  expect(button).toBeEnabled();
+
+  await fireEvent(button, 'pressIn');
+  await view.rerender(<ReminderQuickAddButton {...props} />);
+  expect(surface).toHaveStyle({ transform: [{ scale: 0.965 }] });
+  expect(mockWithSpring).not.toHaveBeenCalled();
+
+  await fireEvent(button, 'pressOut');
+  await view.rerender(<ReminderQuickAddButton {...props} />);
+  expect(surface).toHaveStyle({ transform: [{ scale: 1 }] });
+  expect(mockWithSpring).not.toHaveBeenCalled();
+
+  await fireEvent.press(button);
+  expect(onPress).toHaveBeenCalledTimes(1);
+});
+
 it('skips springs for reduced motion and blocks disabled presses', async () => {
   const onPress = jest.fn();
   const props = {
